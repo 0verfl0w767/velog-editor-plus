@@ -349,32 +349,40 @@
     return { kind, backgroundColor, color };
   }
 
-  function getStyledSpans(doc, start, end) {
+  function getStyledSpans(doc, tags, start, end) {
     const spans = [];
-    for (const tags of scanInlineTags(doc).values()) {
-      for (const tag of tags) {
-        if (tag.name !== 'span' || tag.closing || !tag.pair || tag.css === null) continue;
-        const from = doc.indexFromPos(tag.from);
-        const to = doc.indexFromPos(tag.pair.to);
-        if (from >= end || to <= start) continue;
-        spans.push({
-          from, to, css: tag.css,
-          innerFrom: doc.indexFromPos(tag.to),
-          innerTo: doc.indexFromPos(tag.pair.from),
-          ...readColorStyle(tag.css),
-        });
-      }
+    for (const tag of tags) {
+      if (tag.name !== 'span' || tag.closing || !tag.pair || tag.css === null) continue;
+      const from = doc.indexFromPos(tag.from);
+      const to = doc.indexFromPos(tag.pair.to);
+      if (from >= end || to <= start) continue;
+      spans.push({
+        from, to, css: tag.css,
+        innerFrom: doc.indexFromPos(tag.to),
+        innerTo: doc.indexFromPos(tag.pair.from),
+        ...readColorStyle(tag.css),
+      });
     }
     return spans;
   }
 
-  function applyColorSelection(doc, from, to, prefix, kind) {
-    const css = styledSpanPattern.exec(prefix)?.[1];
-    if (!css) return false;
+  function splitSelectionAtTags(doc, tags, start, end) {
+    const ranges = [];
+    let cursor = start;
+    for (const tag of tags) {
+      if (!tag.pair && tag.name !== 'br') continue;
+      const from = doc.indexFromPos(tag.from);
+      if (from >= end) break;
+      const to = doc.indexFromPos(tag.to);
+      if (to <= cursor) continue;
+      if (from > cursor) ranges.push({ start: cursor, end: from });
+      cursor = to;
+    }
+    if (cursor < end) ranges.push({ start: cursor, end });
+    return ranges;
+  }
 
-    const start = doc.indexFromPos(from);
-    const end = doc.indexFromPos(to);
-    const spans = getStyledSpans(doc, start, end);
+  function describeColorRange(doc, spans, { start, end }, kind, incoming) {
     // Hidden tags can put the selection edge on either side of the tag.
     const layers = spans.filter(span =>
       span.from <= start && start <= span.innerFrom && span.innerTo <= end && end <= span.to
@@ -401,29 +409,64 @@
     const contentTo = inner?.innerTo ?? end;
     const text = doc.getRange(doc.posFromIndex(contentFrom), doc.posFromIndex(contentTo));
 
-    const incoming = readColorStyle(css);
     const current = layers.findLastIndex(layer => layer.kind === kind);
     const previous = layers[current];
     const sameColor = kind === 'color'
       ? previous?.color === incoming.color
       : previous?.backgroundColor === incoming.backgroundColor;
     const styles = layers.filter((_, index) => index !== current).map(layer => layer.css);
+    const enclosingColor = spans.some(span =>
+      span.innerFrom <= replaceFrom && span.innerTo >= replaceTo && span.color && !span.backgroundColor
+    );
+    return { from: replaceFrom, to: replaceTo, text, styles, sameColor, enclosingColor };
+  }
 
-    if (!sameColor) {
-      if (kind === 'color') {
-        // An explicit foreground lives inside the highlight and overrides its fallback.
-        styles.push(css);
-      } else {
-        const enclosingColor = spans.some(span => span.innerFrom <= replaceFrom && span.innerTo >= replaceTo && span.color && !span.backgroundColor);
-        styles.unshift(enclosingColor ? `background-color: ${incoming.backgroundColor};` : css);
+  function applyColorSelection(doc, from, to, prefix, kind) {
+    const css = styledSpanPattern.exec(prefix)?.[1];
+    if (!css) return false;
+
+    const start = doc.indexFromPos(from);
+    const end = doc.indexFromPos(to);
+    const tags = Array.from(scanInlineTags(doc).values()).flat();
+    const spans = getStyledSpans(doc, tags, start, end);
+    const incoming = readColorStyle(css);
+    // A single wrapper crossing an existing tag can move that tag's effect.
+    // Keep each replacement within a run of text with the same enclosing tags.
+    const ranges = splitSelectionAtTags(doc, tags, start, end)
+      .map(range => describeColorRange(doc, spans, range, kind, incoming))
+      .filter(range => range.text.trim());
+    if (!ranges.length) return true;
+
+    // A mixed selection applies the requested style everywhere. A second
+    // application can remove it when every selected run has that style.
+    const removeStyle = ranges.every(range => range.sameColor);
+    let selectionStart;
+    let selectionEnd;
+    let offset = 0;
+    const changes = ranges.map(range => {
+      const { styles, text, enclosingColor } = range;
+      if (!removeStyle) {
+        if (kind === 'color') {
+          // Explicit foreground overrides the highlight's fallback color.
+          styles.push(css);
+        } else {
+          styles.unshift(enclosingColor ? `background-color: ${incoming.backgroundColor};` : css);
+        }
       }
-    }
 
-    const opening = styles.map(style => `<span style="${style}">`).join('');
-    const closing = '</span>'.repeat(styles.length);
-    doc.replaceRange(opening + text + closing, doc.posFromIndex(replaceFrom), doc.posFromIndex(replaceTo));
-    const textStart = replaceFrom + opening.length;
-    doc.setSelection(doc.posFromIndex(textStart), doc.posFromIndex(textStart + text.length));
+      const opening = styles.map(style => `<span style="${style}">`).join('');
+      const closing = '</span>'.repeat(styles.length);
+      const replacement = opening + text + closing;
+      const textStart = range.from + offset + opening.length;
+      selectionStart ??= textStart;
+      selectionEnd = textStart + text.length;
+      offset += replacement.length - (range.to - range.from);
+      return { from: range.from, to: range.to, replacement };
+    });
+    for (const change of changes.reverse()) {
+      doc.replaceRange(change.replacement, doc.posFromIndex(change.from), doc.posFromIndex(change.to));
+    }
+    doc.setSelection(doc.posFromIndex(selectionStart), doc.posFromIndex(selectionEnd));
     return true;
   }
 
