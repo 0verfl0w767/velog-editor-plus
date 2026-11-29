@@ -286,6 +286,98 @@
     return result;
   }
 
+  function readColorStyle(css) {
+    const style = document.createElement('span').style;
+    style.cssText = css;
+    const { backgroundColor, color } = style;
+    const properties = Array.from(style);
+    let kind = '';
+    if (backgroundColor && properties.every(name => name === 'background-color' || name === 'color')) {
+      kind = 'bg';
+    } else if (color && properties.length === 1) {
+      kind = 'color';
+    }
+    return { kind, backgroundColor, color };
+  }
+
+  function getStyledSpans(doc, start, end) {
+    const spans = [];
+    for (const tags of scanInlineTags(doc).values()) {
+      for (const tag of tags) {
+        if (tag.name !== 'span' || tag.closing || !tag.pair || tag.css === null) continue;
+        const from = doc.indexFromPos(tag.from);
+        const to = doc.indexFromPos(tag.pair.to);
+        if (from >= end || to <= start) continue;
+        spans.push({
+          from, to, css: tag.css,
+          innerFrom: doc.indexFromPos(tag.to),
+          innerTo: doc.indexFromPos(tag.pair.from),
+          ...readColorStyle(tag.css),
+        });
+      }
+    }
+    return spans;
+  }
+
+  function applyColorSelection(doc, from, to, prefix, kind) {
+    const css = styledSpanPattern.exec(prefix)?.[1];
+    if (!css) return false;
+
+    const start = doc.indexFromPos(from);
+    const end = doc.indexFromPos(to);
+    const spans = getStyledSpans(doc, start, end);
+    // Hidden tags can put the selection edge on either side of the tag.
+    const layers = spans.filter(span =>
+      span.from <= start && start <= span.innerFrom && span.innerTo <= end && end <= span.to
+    );
+    // Include adjacent layers only if they cover exactly the same visible text.
+    let outer = layers[0];
+    while (outer) {
+      const enclosing = spans.find(span => span.innerFrom === outer.from && span.innerTo === outer.to);
+      if (!enclosing) break;
+      layers.unshift(enclosing);
+      outer = enclosing;
+    }
+    let inner = layers[layers.length - 1];
+    while (inner) {
+      const nested = spans.find(span => span.from === inner.innerFrom && span.to === inner.innerTo);
+      if (!nested) break;
+      layers.push(nested);
+      inner = nested;
+    }
+
+    const replaceFrom = outer?.from ?? start;
+    const replaceTo = outer?.to ?? end;
+    const contentFrom = inner?.innerFrom ?? start;
+    const contentTo = inner?.innerTo ?? end;
+    const text = doc.getRange(doc.posFromIndex(contentFrom), doc.posFromIndex(contentTo));
+
+    const incoming = readColorStyle(css);
+    const current = layers.findLastIndex(layer => layer.kind === kind);
+    const previous = layers[current];
+    const sameColor = kind === 'color'
+      ? previous?.color === incoming.color
+      : previous?.backgroundColor === incoming.backgroundColor;
+    const styles = layers.filter((_, index) => index !== current).map(layer => layer.css);
+
+    if (!sameColor) {
+      if (kind === 'color') {
+        // An explicit foreground lives inside the highlight and overrides its fallback.
+        styles.push(css);
+      } else {
+        const enclosingColor = spans.some(span => span.innerFrom <= replaceFrom && span.innerTo >= replaceTo && span.color && !span.backgroundColor);
+        styles.unshift(enclosingColor ? `background-color: ${incoming.backgroundColor};` : css);
+      }
+    }
+
+    const opening = styles.map(style => `<span style="${style}">`).join('');
+    const closing = '</span>'.repeat(styles.length);
+    doc.replaceRange(opening + text + closing, doc.posFromIndex(replaceFrom), doc.posFromIndex(replaceTo));
+    const textStart = replaceFrom + opening.length;
+    doc.setSelection(doc.posFromIndex(textStart), doc.posFromIndex(textStart + text.length));
+    return true;
+  }
+
   function handleWrapInline(cm, params) {
     const doc = cm.getDoc();
     const prefix = params.prefix || '';
@@ -298,6 +390,10 @@
     const selected = doc.getSelection();
 
     cm.operation(() => {
+      if (selected && (styleKind === 'color' || styleKind === 'bg') && applyColorSelection(doc, selStart, selEnd, prefix, styleKind)) {
+        return;
+      }
+
       // Case 1: Selected text itself starts with prefix and ends with suffix -> unwrap
       if (
         selected.length >= prefix.length + suffix.length &&
@@ -343,8 +439,8 @@
         }
       }
 
-      // Case 2b: In Clean View, surrounding hidden span is of the same styleKind -> replace it
-      if (styleKind && selStart.line === selEnd.line && selected.length > 0) {
+      // Change an underline preset without nesting another underline span.
+      if (styleKind === 'underline' && selStart.line === selEnd.line && selected.length > 0) {
         const lineText = doc.getLine(selStart.line) || '';
         const textBefore = lineText.slice(0, selStart.ch);
         const textAfter = lineText.slice(selEnd.ch);
@@ -355,12 +451,7 @@
           const existingStyle = openMatch[1];
           const openTagLen = openMatch[0].length;
           const closeTagLen = closeMatch[0].length;
-          const isSameKind =
-            (styleKind === 'color' && /(?:^|;\s*)color\s*:/i.test(existingStyle)) ||
-            (styleKind === 'bg' && /background-color\s*:/i.test(existingStyle)) ||
-            (styleKind === 'underline' && /border-width\s*:/i.test(existingStyle));
-
-          if (isSameKind) {
+          if (/border-width\s*:/i.test(existingStyle)) {
             const replaceFrom = { line: selStart.line, ch: selStart.ch - openTagLen };
             const replaceTo = { line: selEnd.line, ch: selEnd.ch + closeTagLen };
             const wrapped = `${prefix}${selected}${suffix}`;
@@ -377,20 +468,15 @@
         }
       }
 
-      // Case 3: Selection itself is `<span style="...">...</span>` of the same styleKind
-      if (styleKind && selected.length > 0) {
+      // In raw view the selection can include the underline tags themselves.
+      if (styleKind === 'underline' && selected.length > 0) {
         const spanMatch = /^<span\s+style="([^"]+)">([\s\S]*?)<\/span>$/i.exec(
           selected
         );
         if (spanMatch) {
           const existingStyle = spanMatch[1];
           const innerText = spanMatch[2];
-          const isSameKind =
-            (styleKind === 'color' && /(?:^|;\s*)color\s*:/i.test(existingStyle)) ||
-            (styleKind === 'bg' && /background-color\s*:/i.test(existingStyle)) ||
-            (styleKind === 'underline' && /border-width\s*:/i.test(existingStyle));
-
-          if (isSameKind) {
+          if (/border-width\s*:/i.test(existingStyle)) {
             const wrapped = `${prefix}${innerText}${suffix}`;
             doc.replaceSelection(wrapped);
             doc.setSelection(
