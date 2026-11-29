@@ -1,0 +1,594 @@
+/* ==========================================================================
+   Velog Editor Plus (벨로그 에디터 플러스) - Stylesheet
+   Matches velog-client's Toolbar.tsx dimensions (3rem x 3rem) and CSS variables
+   for seamless vertical alignment and Light/Dark mode support.
+   ========================================================================== */
+
+:root {
+  --veb-primary: var(--primary1, #12b886);
+  --veb-primary-hover: var(--primary2, #20c997);
+  --veb-bg-surface: var(--bg-element1, #ffffff);
+  --veb-bg-subtle: var(--bg-element2, #f8f9fa);
+  --veb-bg-muted: var(--bg-element3, #e9ecef);
+  --veb-text-main: var(--text1, #212529);
+  --veb-text-sub: var(--text2, #495057);
+  --veb-text-muted: var(--text3, #868e96);
+  --veb-border: var(--border3, #dee2e6);
+  --veb-border-light: var(--border4, #f1f3f5);
+  --veb-shadow: 0 8px 28px rgba(0, 0, 0, 0.16), 0 2px 6px rgba(0, 0, 0, 0.08);
+  --veb-radius: 10px;
+}
+
+/* Native Toolbar Separator (exact match with Toolbar.tsx Separator) */
+.veb-separator {
+  width: 1px;
+  height: 1.25rem;
+  margin-left: 0.5rem;
+  margin-right: 0.5rem;
+  background: var(--veb-border);
+  flex-shrink: 0;
+}
+
+/* Toolbar Group Container injected into #toolbar */
+.veb-toolbar-group {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  position: relative;
+}
+
+/* Native-matching Toolbar Button (exact 3rem x 3rem match with Toolbar.tsx ToolbarItem) */
+.veb-tool-btn {
+  width: 3rem;
+  height: 3rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.75rem;
+  color: var(--veb-text-muted);
+  background: none;
+  border: none;
+  outline: none;
+  padding: 0;
+  cursor: pointer;
+  position: relative;
+  flex-shrink: 0;
+  transition: color 0.125s ease, background-color 0.125s ease;
+  user-select: none;
+}
+
+@media (max-width: 767px) {
+  .veb-tool-btn {
+    width: 2.5rem;
+    height: 2.5rem;
+    font-size: 1.45rem;
+  }
+}
+
+.veb-tool-btn:hover {
+  color: var(--veb-text-main);
+  background: var(--veb-bg-subtle);
+}
+
+.veb-tool-btn.veb-active,
+.veb-tool-btn.veb-clean-on {
+  color: var(--veb-primary);
+}
+
+.veb-tool-btn.veb-active:hover,
+.veb-tool-btn.veb-clean-on:hover {
+  color: var(--veb-primary-hover);
+  background: var(--veb-bg-subtle);
+}
+
+.veb-tool-btn svg {
+  width: 1.55rem;
+  height: 1.55rem;
+  fill: currentColor;
+  display: block;
+}
+
+/* Small corner arrow for buttons with popover */
+.veb-btn-caret {
+  position: absolute;
+  right: 5px;
+  bottom: 6px;
+  width: 0;
+  height: 0;
+  border-left: 3px solid transparent;
+  border-right: 3px solid transparent;
+  border-top: 4px solid currentColor;
+  opacity: 0.55;
+}
+
+/* Tooltip on hover */
+.veb-tool-btn[data-veb-tooltip]:hover::after {
+  content: attr(data-veb-tooltip);
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  background: #212529;
+  color: #ffffff;
+  font-size: 0.72rem;
+  font-weight: 500;
+  font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', '맑은 고딕', sans-serif;
+  padding: 4px 8px;
+  border-radius: 5px;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 99999;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.22);
+}
+
+/* ==========================================================================
+   Stats & Status Pill Bar (below toolbar)
+   ========================================================================== */
+.veb-status-bar {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px 0 2px 0;
+  margin-top: 2px;
+  border-top: 1px dashed var(--veb-border-light);
+  font-size: 0.78rem;
+  line-height: 1.4;
+  color: var(--veb-text-muted);
+  font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', '맑은 고딕', sans-serif;
+}
+
+.veb-status-left {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.veb-status-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.veb-stat-sep {
+  color: var(--veb-border);
+  user-select: none;
+}
+
+.veb-stat-item {
+  display: inline;
+  line-height: 1.4;
+  vertical-align: baseline;
+}
+
+.veb-stat-item strong {
+  color: var(--veb-text-sub);
+  font-weight: 700;
+  font-family: inherit;
+  font-size: inherit;
+  line-height: inherit;
+  vertical-align: baseline;
+  font-variant-numeric: tabular-nums;
+}
+
+.veb-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 24px;
+  box-sizing: border-box;
+  padding: 0 9px 1px 9px;
+  border-radius: 6px;
+  font-family: inherit;
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1;
+  border: 1px solid var(--veb-border);
+  background: var(--veb-bg-subtle);
+  color: var(--veb-text-sub);
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.veb-pill-btn svg {
+  width: 12px;
+  height: 12px;
+  fill: currentColor;
+  flex-shrink: 0;
+}
+
+.veb-pill-btn:hover {
+  border-color: var(--veb-primary);
+  color: var(--veb-primary);
+}
+
+/* ==========================================================================
+   Popovers / Dropdown Panels
+   ========================================================================== */
+.veb-popover {
+  position: fixed;
+  z-index: 100000;
+  background: var(--veb-bg-surface);
+  color: var(--veb-text-main);
+  border: 1px solid var(--veb-border);
+  border-radius: var(--veb-radius);
+  box-shadow: var(--veb-shadow);
+  padding: 12px;
+  min-width: 245px;
+  max-width: 340px;
+  font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', '맑은 고딕', sans-serif;
+  font-size: 0.82rem;
+  animation: vebFadeIn 0.12s ease-out;
+}
+
+@keyframes vebFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.veb-popover-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-weight: 700;
+  font-size: 0.82rem;
+  color: var(--veb-text-main);
+  margin-bottom: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--veb-border-light);
+}
+
+.veb-popover-sub {
+  font-size: 0.72rem;
+  color: var(--veb-text-muted);
+  margin-bottom: 8px;
+  line-height: 1.45;
+}
+
+.veb-section-label {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--veb-text-muted);
+  margin: 8px 0 5px 0;
+  display: block;
+}
+
+/* Color Swatch Grid */
+.veb-color-grid {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.veb-color-swatch {
+  width: 32px;
+  height: 32px;
+  box-sizing: border-box;
+  padding: 0;
+  border-radius: 7px;
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: inherit;
+  font-weight: 700;
+  font-size: 0.78rem;
+  line-height: 1;
+  transition: transform 0.1s ease, box-shadow 0.1s ease;
+  position: relative;
+}
+
+.veb-color-swatch:hover {
+  transform: scale(1.1);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+  z-index: 2;
+}
+
+/* Underline Swatch Grid Item */
+.veb-ul-swatch {
+  background: var(--veb-bg-subtle);
+  border: 1px solid var(--veb-border);
+  color: var(--veb-text-main);
+}
+
+.veb-ul-swatch.veb-ul-active {
+  border-color: var(--veb-primary);
+  background: rgba(18, 184, 134, 0.1);
+}
+
+.veb-ul-letter {
+  font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', '맑은 고딕', sans-serif;
+  font-weight: 800;
+  font-size: 0.86rem;
+  line-height: 1.15;
+  padding: 0 3px 1px 3px;
+}
+
+/* Custom Color Input Row */
+.veb-custom-color-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--veb-border-light);
+}
+
+.veb-color-picker-input {
+  width: 28px;
+  height: 28px;
+  box-sizing: border-box;
+  padding: 0;
+  border: 1px solid var(--veb-border);
+  border-radius: 6px;
+  cursor: pointer;
+  background: none;
+  flex-shrink: 0;
+}
+
+.veb-text-input {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  box-sizing: border-box;
+  padding: 0 8px;
+  font-family: inherit;
+  font-size: 0.78rem;
+  line-height: 26px;
+  border: 1px solid var(--veb-border);
+  border-radius: 6px;
+  background: var(--veb-bg-subtle);
+  color: var(--veb-text-main);
+  outline: none;
+}
+
+.veb-text-input:focus {
+  border-color: var(--veb-primary);
+}
+
+/* Action Buttons inside Popover */
+.veb-btn {
+  height: 28px;
+  box-sizing: border-box;
+  padding: 0 11px 1.5px 11px;
+  border-radius: 6px;
+  font-family: inherit;
+  font-size: 0.76rem;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+  border: 1px solid var(--veb-border);
+  background: var(--veb-bg-subtle);
+  color: var(--veb-text-main);
+  transition: all 0.12s ease;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+
+.veb-btn:hover {
+  border-color: var(--veb-primary);
+  color: var(--veb-primary);
+}
+
+.veb-btn-primary {
+  background: var(--veb-primary);
+  color: #ffffff;
+  border-color: var(--veb-primary);
+}
+
+.veb-btn-primary:hover {
+  background: var(--veb-primary-hover);
+  color: #ffffff;
+}
+
+/* Chips */
+.veb-chip-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-bottom: 8px;
+}
+
+.veb-chip {
+  height: 26px;
+  box-sizing: border-box;
+  padding: 0 9px 1px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--veb-border);
+  background: var(--veb-bg-subtle);
+  color: var(--veb-text-sub);
+  font-family: inherit;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  transition: all 0.12s ease;
+}
+
+.veb-chip svg {
+  width: 13px;
+  height: 13px;
+  fill: currentColor;
+}
+
+.veb-chip:hover,
+.veb-chip.veb-selected {
+  background: var(--veb-primary);
+  border-color: var(--veb-primary);
+  color: #ffffff;
+}
+
+/* Table Grid Picker */
+.veb-table-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 4px;
+  margin: 8px 0;
+}
+
+.veb-table-cell {
+  width: 26px;
+  height: 22px;
+  border-radius: 4px;
+  border: 1px solid var(--veb-border);
+  background: var(--veb-bg-subtle);
+  cursor: pointer;
+  transition: all 0.08s ease;
+}
+
+.veb-table-cell.veb-cell-active {
+  background: rgba(18, 184, 134, 0.25);
+  border-color: var(--veb-primary);
+}
+
+/* ==========================================================================
+   Notion-style Floating Selection Toolbar
+   ========================================================================== */
+.veb-floating-bar {
+  position: fixed;
+  z-index: 100001;
+  display: none;
+  align-items: center;
+  gap: 3px;
+  padding: 5px 7px;
+  background: var(--veb-bg-surface);
+  border: 1px solid var(--veb-border);
+  border-radius: 10px;
+  box-shadow: var(--veb-shadow);
+  font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', '맑은 고딕', sans-serif;
+  animation: vebFadeIn 0.1s ease-out;
+  user-select: none;
+}
+
+.veb-floating-bar.veb-visible {
+  display: inline-flex;
+}
+
+.veb-float-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: var(--veb-text-main);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.1s ease, color 0.1s ease;
+}
+
+.veb-float-btn svg {
+  width: 17px;
+  height: 17px;
+  fill: currentColor;
+}
+
+.veb-float-btn:hover {
+  background: var(--veb-bg-muted);
+  color: var(--veb-primary);
+}
+
+.veb-float-dot {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 1px solid rgba(0, 0, 0, 0.15);
+  cursor: pointer;
+  transition: transform 0.1s ease;
+  margin: 0 1px;
+}
+
+.veb-float-dot:hover {
+  transform: scale(1.2);
+}
+
+.veb-float-divider {
+  width: 1px;
+  height: 16px;
+  background: var(--veb-border);
+  margin: 0 3px;
+}
+
+/* Toast Notification */
+.veb-toast {
+  position: fixed;
+  bottom: 74px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 100005;
+  background: #212529;
+  color: #ffffff;
+  padding: 9px 16px;
+  border-radius: 999px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', '맑은 고딕', sans-serif;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  animation: vebFadeIn 0.15s ease-out;
+  pointer-events: none;
+}
+
+.veb-toast svg {
+  width: 16px;
+  height: 16px;
+  fill: var(--veb-primary);
+  flex-shrink: 0;
+}
+
+/* ==========================================================================
+   Clean View (태그 숨김 모드) CodeMirror Inline Widgets & Markers
+   ========================================================================== */
+.veb-cm-styled-inline {
+  transition: background-color 0.1s ease;
+}
+
+/* Collapsed <br/> Tag Chip inside CodeMirror */
+.veb-cm-br-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px;
+  border-radius: 6px;
+  background: var(--veb-bg-muted);
+  color: var(--veb-text-muted);
+  font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', '맑은 고딕', sans-serif;
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+  user-select: none;
+}
+
+.veb-cm-br-chip svg {
+  width: 11px;
+  height: 11px;
+  fill: currentColor;
+}
+
+.veb-cm-br-chip:hover {
+  color: var(--veb-primary);
+}

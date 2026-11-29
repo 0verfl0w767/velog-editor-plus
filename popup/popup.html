@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <title>Velog Editor Plus</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+    body {
+      width: 320px;
+      font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', '맑은 고딕', sans-serif;
+      background: #f8f9fa;
+      color: #212529;
+      padding: 16px;
+    }
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 14px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid #e9ecef;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .logo {
+      width: 34px;
+      height: 34px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .logo svg {
+      width: 34px;
+      height: 34px;
+      display: block;
+    }
+    .title {
+      font-weight: 800;
+      font-size: 0.96rem;
+      color: #212529;
+    }
+    .subtitle {
+      font-size: 0.72rem;
+      color: #868e96;
+    }
+    .card {
+      background: #ffffff;
+      border: 1px solid #e9ecef;
+      border-radius: 10px;
+      padding: 12px;
+      margin-bottom: 12px;
+    }
+    .card-title {
+      font-size: 0.76rem;
+      font-weight: 700;
+      color: #495057;
+      margin-bottom: 8px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .card-title svg {
+      width: 14px;
+      height: 14px;
+      fill: #12b886;
+    }
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 0;
+      font-size: 0.8rem;
+    }
+    .toggle-row + .toggle-row {
+      border-top: 1px solid #f1f3f5;
+    }
+    .switch {
+      position: relative;
+      width: 38px;
+      height: 20px;
+    }
+    .switch input {
+      opacity: 0;
+      width: 0;
+      height: 0;
+    }
+    .slider {
+      position: absolute;
+      cursor: pointer;
+      inset: 0;
+      background-color: #ced4da;
+      transition: 0.2s;
+      border-radius: 20px;
+    }
+    .slider:before {
+      position: absolute;
+      content: "";
+      height: 16px;
+      width: 16px;
+      left: 2px;
+      bottom: 2px;
+      background-color: white;
+      transition: 0.2s;
+      border-radius: 50%;
+    }
+    input:checked + .slider {
+      background-color: #12b886;
+    }
+    input:checked + .slider:before {
+      transform: translateX(18px);
+    }
+    .shortcut-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 0.77rem;
+    }
+    .shortcut-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      color: #495057;
+    }
+    kbd {
+      background: #f1f3f5;
+      border: 1px solid #dee2e6;
+      border-bottom-width: 2px;
+      border-radius: 5px;
+      padding: 2px 6px;
+      font-size: 0.7rem;
+      font-family: monospace;
+      color: #212529;
+      font-weight: 600;
+    }
+    .btn-group {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .btn {
+      width: 100%;
+      height: 36px;
+      padding: 0 12px 1px 12px;
+      border-radius: 8px;
+      border: 1px solid #dee2e6;
+      background: #ffffff;
+      color: #212529;
+      font-family: inherit;
+      font-size: 0.8rem;
+      font-weight: 700;
+      line-height: 1;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      text-decoration: none;
+      transition: all 0.12s ease;
+    }
+    .btn svg {
+      width: 15px;
+      height: 15px;
+      fill: currentColor;
+    }
+    .btn:hover {
+      border-color: #12b886;
+      color: #12b886;
+    }
+    .btn-primary {
+      background: #12b886;
+      border-color: #12b886;
+      color: #ffffff;
+    }
+    .btn-primary:hover {
+      background: #0ca678;
+      color: #ffffff;
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div class="brand">
+      <div class="logo">
+        <svg viewBox="0 0 192 192" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <rect width="192" height="192" rx="34" fill="#20C997"/>
+          <g transform="translate(-22, 6) scale(0.92)">
+            <path d="M49 57.9199V65.48H67L80.6799 142.52L98.5 141.26C116.02 119.06 127.84 102.44 133.96 91.3999C140.2 80.24 143.32 70.9399 143.32 63.5C143.32 59.0601 142 55.7 139.36 53.4199C136.84 51.1399 133.66 50 129.82 50C122.62 50 116.62 53.0601 111.82 59.1799C116.5 62.3 119.68 64.8799 121.36 66.9199C123.16 68.8401 124.06 71.4199 124.06 74.6599C124.06 80.0601 122.44 86.1799 119.2 93.02C116.08 99.8601 112.66 105.92 108.94 111.2C106.54 114.56 103.48 118.7 99.76 123.62L88.0601 57.2C87.1001 52.3999 84.1001 50 79.0601 50C76.78 50 72.3999 50.96 65.9199 52.8799C59.4399 54.6799 53.8 56.3601 49 57.9199Z" fill="#FFFFFF"/>
+          </g>
+          <rect x="123" y="88" width="46" height="14" rx="4" fill="#FFFFFF"/>
+          <rect x="139" y="72" width="14" height="46" rx="4" fill="#FFFFFF"/>
+        </svg>
+      </div>
+      <div>
+        <div class="title">Velog Editor Plus</div>
+        <div class="subtitle">벨로그 마크다운 에디터 보조 확장</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-title">
+      <svg viewBox="0 0 24 24"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg>
+      <span>에디터 UI 설정</span>
+    </div>
+    <div class="toggle-row">
+      <span>에디터 내 HTML 태그 숨김</span>
+      <label class="switch">
+        <input type="checkbox" id="toggle-clean" checked />
+        <span class="slider"></span>
+      </label>
+    </div>
+    <div class="toggle-row">
+      <span>드래그 시 노션식 플로팅 툴바</span>
+      <label class="switch">
+        <input type="checkbox" id="toggle-floating" checked />
+        <span class="slider"></span>
+      </label>
+    </div>
+    <div class="toggle-row">
+      <span>하단 글자 수 상태바</span>
+      <label class="switch">
+        <input type="checkbox" id="toggle-status" checked />
+        <span class="slider"></span>
+      </label>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-title">
+      <svg viewBox="0 0 24 24"><path d="M20 5H4c-1.1 0-1.99.9-1.99 2L2 17c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm-9 3h2v2h-2V8zm0 3h2v2h-2v-2zM8 8h2v2H8V8zm0 3h2v2H8v-2zm-1 2H5v-2h2v2zm0-3H5V8h2v2zm9 7H8v-2h8v2zm0-4h-2v-2h2v2zm0-3h-2V8h2v2zm3 3h-2v-2h2v2zm0-3h-2V8h2v2z"/></svg>
+      <span>빠른 단축키 안내</span>
+    </div>
+    <div class="shortcut-list">
+      <div class="shortcut-item">
+        <span>HTML 태그 숨김 / 보임 전환</span>
+        <kbd>Alt + V</kbd>
+      </div>
+      <div class="shortcut-item">
+        <span>밑줄 (출간 후에도 유지)</span>
+        <kbd>Ctrl + U</kbd>
+      </div>
+      <div class="shortcut-item">
+        <span>최근 글자색 적용</span>
+        <kbd>Alt + C</kbd>
+      </div>
+      <div class="shortcut-item">
+        <span>최근 형광펜 적용</span>
+        <kbd>Alt + H</kbd>
+      </div>
+      <div class="shortcut-item">
+        <span>빈 줄 여백 (&lt;br/&gt;) 삽입</span>
+        <kbd>Alt + Enter</kbd>
+      </div>
+    </div>
+  </div>
+
+  <div class="btn-group">
+    <button type="button" class="btn btn-primary" id="btn-open-velog">
+      <svg viewBox="0 0 24 24"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>
+      <span>벨로그 글쓰기</span>
+    </button>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>

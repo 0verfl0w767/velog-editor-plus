@@ -1,0 +1,48 @@
+{
+  "manifest_version": 3,
+  "name": "Velog Editor Plus (벨로그 에디터 플러스)",
+  "short_name": "Velog Editor Plus",
+  "version": "1.0.0",
+  "description": "벨로그(Velog) 에디터에 서식 도구와 편집 보조 기능을 더해 글쓰기를 편리하게 도와줍니다.",
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_title": "Velog Editor Plus 설정 및 단축키",
+    "default_popup": "popup/popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "permissions": [
+    "storage"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://velog.io/*"
+      ],
+      "css": [
+        "src/styles.css"
+      ],
+      "js": [
+        "src/content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "src/page-bridge.js"
+      ],
+      "matches": [
+        "https://velog.io/*"
+      ]
+    }
+  ]
+}
