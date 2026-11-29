@@ -12,6 +12,8 @@
   let activeMarkers = [];
   let isInternalCleanup = false;
 
+  const styledSpanPattern = /^<span\s+style="([^"]*)"\s*>$/i;
+
   function getCM() {
     const cmEl = document.querySelector('.CodeMirror');
     if (cmEl && cmEl.CodeMirror) {
@@ -125,9 +127,62 @@
     return chip;
   }
 
-  /**
-   * HTML Tag Hiding Engine (Clean View)
-   */
+  function scanInlineTags(doc) {
+    const lines = new Map();
+    const openTags = [];
+    let fence = '';
+
+    for (let line = doc.firstLine(); line <= doc.lastLine(); line++) {
+      const text = doc.getLine(line);
+      const delimiter = /^\s*(`{3,}|~{3,})(.*)$/.exec(text);
+      if (fence) {
+        if (delimiter && delimiter[1].startsWith(fence) && !delimiter[2].trim()) fence = '';
+        continue;
+      }
+      if (delimiter) {
+        fence = delimiter[1];
+        openTags.length = 0;
+        continue;
+      }
+
+      const tags = [];
+      const tokenPattern = /<\/?(span|u|mark)(?:\s(?:"[^"]*"|'[^']*'|[^"'<>])*)?>|<(br)\s*\/?>/gi;
+      for (const match of text.matchAll(tokenPattern)) {
+        const name = (match[1] || match[2]).toLowerCase();
+        const closing = match[0].startsWith('</');
+        const tag = { from: { line, ch: match.index }, to: { line, ch: match.index + match[0].length }, name, closing, css: null, pair: null };
+        tags.push(tag);
+        if (name === 'br') continue;
+
+        if (closing) {
+          const open = openTags[openTags.length - 1];
+          if (open && open.name === name) {
+            openTags.pop();
+            open.pair = tag;
+            tag.pair = open;
+            tag.css = open.css;
+          }
+          continue;
+        }
+
+        if (name === 'span') tag.css = styledSpanPattern.exec(match[0])?.[1] ?? null;
+        if (/^<u>$/i.test(match[0])) tag.css = 'border-width: 0 0 2px 0; border-style: solid';
+        if (/^<mark>$/i.test(match[0])) tag.css = 'background-color: #fff3bf; color: #212529';
+        openTags.push(tag);
+      }
+      if (tags.length) lines.set(line, tags);
+    }
+    return lines;
+  }
+
+  function markStyledText(doc, line, from, to, styles) {
+    if (from >= to || !styles.length) return;
+    activeMarkers.push(doc.markText({ line, ch: from }, { line, ch: to }, {
+      css: `${styles.join('; ')}; border-radius: 2px; padding: 0 1px;`,
+      className: 'veb-cm-styled-inline',
+    }));
+  }
+
   function refreshCleanViewMarkers(cm) {
     if (!cm) return;
     const doc = cm.getDoc();
@@ -137,105 +192,29 @@
       clearAllMarkers();
       if (!cleanModeEnabled) return;
 
-      const lineCount = doc.lineCount();
-      let inCodeBlock = false;
+      const tagsByLine = scanInlineTags(doc);
+      const styles = [];
+      for (let line = doc.firstLine(); line <= doc.lastLine(); line++) {
+        let start = 0;
+        for (const tag of tagsByLine.get(line) || []) {
+          const isBreak = tag.name === 'br';
+          if (!isBreak && (!tag.pair || tag.css === null)) continue;
 
-      for (let lineNo = 0; lineNo < lineCount; lineNo++) {
-        const lineText = doc.getLine(lineNo) || '';
-
-        if (/^```/.test(lineText.trim())) {
-          inCodeBlock = !inCodeBlock;
-          continue;
-        }
-        if (inCodeBlock) continue;
-
-        // 1. Stack-based scanner for `<span style="...">...</span>`, `<u>...</u>`, `<mark>...</mark>`
-        const tagTokenRegex =
-          /(<span\s+style="([^"]*)"\s*>)|(<\/span>)|(<u>)|(<\/u>)|(<mark>)|(<\/mark>)/gi;
-        let match;
-        const styleStack = [];
-        let lastContentStart = 0;
-        const tokens = [];
-
-        while ((match = tagTokenRegex.exec(lineText)) !== null) {
-          tokens.push({
-            index: match.index,
-            length: match[0].length,
-            end: match.index + match[0].length,
-            isSpanOpen: !!match[1],
-            spanStyle: match[2] || '',
-            isSpanClose: !!match[3],
-            isUOpen: !!match[4],
-            isUClose: !!match[5],
-            isMarkOpen: !!match[6],
-            isMarkClose: !!match[7],
+          markStyledText(doc, line, start, tag.from.ch, styles);
+          const options = isBreak
+            ? { replacedWith: createBrChipWidget(line, tag.to.ch, cm) }
+            : { collapsed: true };
+          const marker = doc.markText(tag.from, tag.to, {
+            ...options, atomic: true, inclusiveLeft: false, inclusiveRight: false,
           });
-        }
-
-        if (tokens.length > 0) {
-          for (let t = 0; t < tokens.length; t++) {
-            const tok = tokens[t];
-
-            if (styleStack.length > 0 && tok.index > lastContentStart) {
-              const combinedCss =
-                styleStack.join('; ') +
-                '; border-radius: 2px; padding: 0 1px;';
-              const textMarker = doc.markText(
-                { line: lineNo, ch: lastContentStart },
-                { line: lineNo, ch: tok.index },
-                {
-                  css: combinedCss,
-                  className: 'veb-cm-styled-inline',
-                }
-              );
-              activeMarkers.push(textMarker);
-            }
-
-            const tagMarker = doc.markText(
-              { line: lineNo, ch: tok.index },
-              { line: lineNo, ch: tok.end },
-              {
-                collapsed: true,
-                atomic: true,
-                inclusiveLeft: false,
-                inclusiveRight: false,
-              }
-            );
-            activeMarkers.push(tagMarker);
-
-            if (tok.isSpanOpen) {
-              styleStack.push(tok.spanStyle);
-            } else if (tok.isUOpen) {
-              styleStack.push('border-width: 0 0 2px 0; border-style: solid');
-            } else if (tok.isMarkOpen) {
-              styleStack.push('background-color: #fff3bf; color: #212529');
-            } else if (tok.isSpanClose || tok.isUClose || tok.isMarkClose) {
-              styleStack.pop();
-            }
-
-            lastContentStart = tok.end;
+          activeMarkers.push(marker);
+          if (!isBreak) {
+            if (tag.closing) styles.pop();
+            else styles.push(tag.css);
           }
+          start = tag.to.ch;
         }
-
-        // 2. Collapse `<br/>` or `<br>` into a compact visual pill
-        if (/<br\s*\/?>/i.test(lineText)) {
-          const brRegex = /<br\s*\/?>/gi;
-          let brMatch;
-          while ((brMatch = brRegex.exec(lineText)) !== null) {
-            const matchEnd = brMatch.index + brMatch[0].length;
-            const brMarker = doc.markText(
-              { line: lineNo, ch: brMatch.index },
-              { line: lineNo, ch: matchEnd },
-              {
-                replacedWith: createBrChipWidget(lineNo, matchEnd, cm),
-                atomic: true,
-                inclusiveLeft: false,
-                inclusiveRight: false,
-              }
-            );
-            activeMarkers.push(brMarker);
-          }
-        }
+        markStyledText(doc, line, start, doc.getLine(line).length, styles);
       }
     });
   }
