@@ -174,29 +174,69 @@
   function scanInlineTags(doc) {
     const lines = new Map();
     const openTags = [];
+    const firstLine = doc.firstLine();
+    const lastLine = doc.lastLine();
+    let blockStart = firstLine;
     let fence = '';
+    let fenceStart = firstLine;
 
-    for (let line = doc.firstLine(); line <= doc.lastLine(); line++) {
-      const text = doc.getLine(line);
-      const delimiter = /^\s*(`{3,}|~{3,})(.*)$/.exec(text);
-      if (fence) {
-        if (delimiter && delimiter[1].startsWith(fence) && !delimiter[2].trim()) fence = '';
-        continue;
-      }
-      if (delimiter) {
-        fence = delimiter[1];
-        openTags.length = 0;
-        continue;
+    function addTag(tag) {
+      const line = tag.from.line;
+      if (!lines.has(line)) lines.set(line, []);
+      lines.get(line).push(tag);
+    }
+
+    function excludeBlock(start, end, paragraphBreak = false) {
+      const from = start === firstLine
+        ? { line: start, ch: 0 } : { line: start - 1, ch: doc.getLine(start - 1).length };
+      const to = end === lastLine
+        ? { line: end, ch: doc.getLine(end).length } : { line: end + 1, ch: 0 };
+      addTag({ from, to, literal: true, paragraphBreak });
+    }
+
+    function scanBlock(endLine) {
+      if (endLine < blockStart) return;
+      const start = { line: blockStart, ch: 0 };
+      const text = doc.getRange(start, { line: endLine, ch: doc.getLine(endLine).length });
+      const separatorLength = doc.lineSeparator().length;
+      let line = blockStart;
+      let lineOffset = 0;
+      let lineEnd = doc.getLine(line).length;
+
+      function positionAt(index) {
+        while (index > lineEnd) {
+          lineOffset = lineEnd + separatorLength;
+          lineEnd = lineOffset + doc.getLine(++line).length;
+        }
+        return { line, ch: index - lineOffset };
       }
 
-      const tags = [];
-      const tokenPattern = /<\/?(span|u|mark)(?:\s(?:"[^"]*"|'[^']*'|[^"'<>])*)?>|<(br)\s*\/?>/gi;
-      for (const match of text.matchAll(tokenPattern)) {
-        const name = (match[1] || match[2]).toLowerCase();
-        const closing = match[0].startsWith('</');
-        const tag = { from: { line, ch: match.index }, to: { line, ch: match.index + match[0].length }, name, closing, css: null, pair: null };
-        tags.push(tag);
-        if (name === 'br') continue;
+      const tokenPattern = /\\[\\<`]|(`+)|<!--[\s\S]*?(?:-->|$)|<\/?([a-z][\w:-]*)(?=[\s/>])(?:[ \t](?:"[^"\r\n]*"|'[^'\r\n]*'|[^"'<>\r\n])*)?\/?>/gi;
+      let match;
+      while ((match = tokenPattern.exec(text)) !== null) {
+        const [token, ticks, rawName] = match;
+        const from = positionAt(match.index);
+        if (ticks) {
+          const closer = new RegExp(`(?<!\`)${ticks}(?!\`)`, 'g');
+          closer.lastIndex = tokenPattern.lastIndex;
+          if (closer.test(text)) {
+            tokenPattern.lastIndex = closer.lastIndex;
+            addTag({ from, to: positionAt(closer.lastIndex), literal: true });
+          }
+          continue;
+        }
+
+        const to = positionAt(tokenPattern.lastIndex);
+        const name = rawName?.toLowerCase();
+        const isBreak = /^<br\s*\/?>$/i.test(token);
+        if (!isBreak && (!['span', 'u', 'mark'].includes(name) || token.endsWith('/>'))) {
+          addTag({ from, to, literal: true });
+          continue;
+        }
+        const closing = token.startsWith('</');
+        const tag = { from, to, name, closing, css: null, pair: null };
+        addTag(tag);
+        if (isBreak) continue;
 
         if (closing) {
           const open = openTags[openTags.length - 1];
@@ -213,13 +253,36 @@
           continue;
         }
 
-        if (name === 'span') tag.css = styledSpanPattern.exec(match[0])?.[1] ?? null;
-        if (/^<u>$/i.test(match[0])) tag.css = 'border-width: 0 0 2px 0; border-style: solid';
-        if (/^<mark>$/i.test(match[0])) tag.css = 'background-color: #fff3bf; color: #212529';
+        if (name === 'span') tag.css = styledSpanPattern.exec(token)?.[1] ?? null;
+        if (/^<u>$/i.test(token)) tag.css = 'border-width: 0 0 2px 0; border-style: solid';
+        if (/^<mark>$/i.test(token)) tag.css = 'background-color: #fff3bf; color: #212529';
         openTags.push(tag);
       }
-      if (tags.length) lines.set(line, tags);
     }
+
+    for (let line = firstLine; line <= lastLine; line++) {
+      const text = doc.getLine(line);
+      const delimiter = /^\s*(`{3,}|~{3,})(.*)$/.exec(text);
+      const startsFence = delimiter && (delimiter[1][0] === '~' || !delimiter[2].includes('`'));
+      if (fence || startsFence) {
+        if (!fence) {
+          scanBlock(line - 1);
+          openTags.length = 0;
+          fence = delimiter[1];
+          fenceStart = line;
+        } else if (delimiter && delimiter[1].startsWith(fence) && !delimiter[2].trim()) {
+          excludeBlock(fenceStart, line);
+          fence = '';
+        }
+        blockStart = line + 1;
+      } else if (!text.trim()) {
+        scanBlock(line - 1);
+        excludeBlock(line, line, true);
+        blockStart = line + 1;
+      }
+    }
+    if (fence) excludeBlock(fenceStart, lastLine);
+    else scanBlock(lastLine);
     return lines;
   }
 
@@ -371,14 +434,16 @@
     return spans;
   }
 
-  function splitSelectionAtTags(doc, tags, start, end) {
+  function splitSelectionAtTags(doc, tags, spans, start, end) {
     const ranges = [];
     let cursor = start;
     for (const tag of tags) {
-      if (!tag.pair && tag.name !== 'br') continue;
+      if (!tag.literal && !tag.pair && tag.name !== 'br') continue;
       const from = doc.indexFromPos(tag.from);
       if (from >= end) break;
       const to = doc.indexFromPos(tag.to);
+      // Existing style spans can already contain a paragraph break.
+      if (tag.paragraphBreak && spans.some(span => span.innerFrom <= from && to <= span.innerTo)) continue;
       if (to <= cursor) continue;
       if (from > cursor) ranges.push({ start: cursor, end: from });
       cursor = to;
@@ -437,7 +502,7 @@
     const incoming = readColorStyle(css);
     // A single wrapper crossing an existing tag can move that tag's effect.
     // Keep each replacement within a run of text with the same enclosing tags.
-    const ranges = splitSelectionAtTags(doc, tags, start, end)
+    const ranges = splitSelectionAtTags(doc, tags, spans, start, end)
       .map(range => describeColorRange(doc, spans, range, kind, incoming))
       .filter(range => range.text.trim());
     if (!ranges.length) return true;
