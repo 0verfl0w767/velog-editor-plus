@@ -556,85 +556,40 @@
 
     const selStart = doc.getCursor('start');
     const selEnd = doc.getCursor('end');
-    const selected = doc.getSelection();
+    const selected = doc.getRange(selStart, selEnd);
 
     cm.operation(() => {
       if (selected && styleKind && applyStyleSelection(doc, selStart, selEnd, prefix, styleKind)) {
         return;
       }
 
-      // Case 1: Selected text itself starts with prefix and ends with suffix -> unwrap
-      if (
-        selected.length >= prefix.length + suffix.length &&
-        selected.startsWith(prefix) &&
-        selected.endsWith(suffix)
-      ) {
-        const inner = selected.slice(prefix.length, selected.length - suffix.length);
-        doc.replaceSelection(inner);
-        doc.setSelection(selStart, {
-          line: selEnd.line,
-          ch:
-            selStart.line === selEnd.line
-              ? selStart.ch + inner.length
-              : selEnd.ch - prefix.length - suffix.length,
-        });
-        return;
-      }
+      const start = doc.indexFromPos(selStart);
+      const end = doc.indexFromPos(selEnd);
+      let from = start;
+      let to = end;
+      let text = selected || placeholder;
+      let opening = prefix;
+      let closing = suffix;
 
-      // Case 2: Surrounding text on the same line already has exact prefix & suffix -> unwrap
-      if (selStart.line === selEnd.line && selStart.ch >= prefix.length) {
-        const beforeRange = doc.getRange(
-          { line: selStart.line, ch: selStart.ch - prefix.length },
-          selStart
-        );
-        const afterRange = doc.getRange(selEnd, {
-          line: selEnd.line,
-          ch: selEnd.ch + suffix.length,
-        });
+      // An exact wrapper can be selected from either side of its delimiters.
+      if (selected && selected.length >= prefix.length + suffix.length &&
+          selected.startsWith(prefix) && selected.endsWith(suffix)) {
+        text = selected.slice(prefix.length, selected.length - suffix.length);
+        opening = closing = '';
+      } else if (selStart.ch >= prefix.length) {
+        const beforeRange = doc.getRange({ line: selStart.line, ch: selStart.ch - prefix.length }, selStart);
+        const afterRange = doc.getRange(selEnd, { line: selEnd.line, ch: selEnd.ch + suffix.length });
         if (beforeRange === prefix && afterRange === suffix) {
-          doc.replaceRange(
-            selected,
-            { line: selStart.line, ch: selStart.ch - prefix.length },
-            { line: selEnd.line, ch: selEnd.ch + suffix.length }
-          );
-          doc.setSelection(
-            { line: selStart.line, ch: selStart.ch - prefix.length },
-            {
-              line: selEnd.line,
-              ch: selStart.ch - prefix.length + selected.length,
-            }
-          );
-          return;
+          from -= prefix.length;
+          to += suffix.length;
+          text = selected;
+          opening = closing = '';
         }
       }
 
-      // Case 4: Has selection -> wrap it and select the inner text
-      if (selected.length > 0) {
-        const wrapped = `${prefix}${selected}${suffix}`;
-        doc.replaceSelection(wrapped);
-        if (selStart.line === selEnd.line) {
-          doc.setSelection(
-            { line: selStart.line, ch: selStart.ch + prefix.length },
-            {
-              line: selStart.line,
-              ch: selStart.ch + prefix.length + selected.length,
-            }
-          );
-        }
-        return;
-      }
-
-      // Case 5: No selection -> insert placeholder and select it
-      const cursor = doc.getCursor();
-      const toInsert = `${prefix}${placeholder}${suffix}`;
-      doc.replaceSelection(toInsert);
-      doc.setSelection(
-        { line: cursor.line, ch: cursor.ch + prefix.length },
-        {
-          line: cursor.line,
-          ch: cursor.ch + prefix.length + placeholder.length,
-        }
-      );
+      doc.replaceRange(opening + text + closing, doc.posFromIndex(from), doc.posFromIndex(to));
+      const textStart = from + opening.length;
+      doc.setSelection(doc.posFromIndex(textStart), doc.posFromIndex(textStart + text.length));
     });
 
     refreshCleanViewMarkers(cm);
