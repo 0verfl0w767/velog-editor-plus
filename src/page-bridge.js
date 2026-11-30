@@ -39,7 +39,7 @@
     };
 
     cm.on('cursorActivity', emitActivity);
-    cm.on('beforeChange', adjustStyledDeletion);
+    cm.on('beforeChange', adjustStyledEdit);
 
     cm.on('changes', () => {
       try {
@@ -76,14 +76,15 @@
     activeFormatPairs = [];
   }
 
-  function adjustStyledDeletion(cm, change) {
-    const isDeletion = change.origin === '+delete' || change.origin === 'cut' || change.origin === '+input';
+  function adjustStyledEdit(cm, change) {
+    const isUserEdit = ['+delete', 'cut', '+input', 'paste'].includes(change.origin);
     if (cm !== hookedCm || !cleanModeEnabled || !activeFormatPairs.length ||
-        !isDeletion || !change.update || change.text.length !== 1 || change.text[0] !== '') return;
+        !isUserEdit || !change.update) return;
 
     const doc = cm.getDoc();
     const originalFrom = doc.indexFromPos(change.from);
     const originalTo = doc.indexFromPos(change.to);
+    const isDeletion = change.text.length === 1 && change.text[0] === '';
     let from = originalFrom;
     let to = originalTo;
     if (from === to) return;
@@ -102,7 +103,7 @@
 
     // At an atomic tag boundary CodeMirror can delete only the hidden tag.
     // Continue in the same direction to delete one visible character instead.
-    if (change.origin === '+delete' && doc.listSelections().length === 1 && !doc.somethingSelected()) {
+    if (isDeletion && change.origin === '+delete' && doc.listSelections().length === 1 && !doc.somethingSelected()) {
       const byStart = new Map(tags.map(tag => [tag.from, tag.to]));
       const byEnd = new Map(tags.map(tag => [tag.to, tag.from]));
       let hiddenEnd = from;
@@ -134,20 +135,24 @@
 
     // Pairs are visited inside out, so deleting the last styled text also
     // removes any enclosing layers that would otherwise be left empty.
-    const survivingTags = [];
+    let closingTags = '';
+    let openingTags = '';
     for (const { opening, closing } of pairs) {
-      if (from <= opening.to && to >= closing.from) {
+      if (isDeletion && from <= opening.to && to >= closing.from) {
         from = Math.min(from, opening.from);
         to = Math.max(to, closing.to);
-      } else {
-        if (overlaps(opening)) survivingTags.push(opening);
-        if (overlaps(closing)) survivingTags.push(closing);
+      } else if (overlaps(opening) && !overlaps(closing)) {
+        // Pairs are ordered from the innermost closing tag out.
+        openingTags = doc.getRange(doc.posFromIndex(opening.from), doc.posFromIndex(opening.to)) + openingTags;
+      } else if (overlaps(closing) && !overlaps(opening)) {
+        closingTags += doc.getRange(doc.posFromIndex(closing.from), doc.posFromIndex(closing.to));
       }
     }
-    if (from === originalFrom && to === originalTo && !survivingTags.length) return;
-    const kept = survivingTags.sort((a, b) => a.from - b.from)
-      .map(tag => doc.getRange(doc.posFromIndex(tag.from), doc.posFromIndex(tag.to))).join('');
-    change.update(doc.posFromIndex(from), doc.posFromIndex(to), [kept]);
+    if (from === originalFrom && to === originalTo && !openingTags && !closingTags) return;
+    const text = change.text.slice();
+    text[0] = closingTags + text[0];
+    text[text.length - 1] += openingTags;
+    change.update(doc.posFromIndex(from), doc.posFromIndex(to), text);
   }
 
   function createBrChipWidget(lineIndex, endCh, cm) {
