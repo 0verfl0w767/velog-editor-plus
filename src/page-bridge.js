@@ -403,7 +403,7 @@
     return result;
   }
 
-  function readColorStyle(css) {
+  function readInlineStyle(css) {
     const style = document.createElement('span').style;
     style.cssText = css;
     const { backgroundColor, color } = style;
@@ -413,8 +413,14 @@
       kind = 'bg';
     } else if (color && properties.length === 1) {
       kind = 'color';
+    } else if (style.borderBottomWidth && style.borderBottomStyle &&
+        style.borderTopWidth === '0px' && style.borderRightWidth === '0px' && style.borderLeftWidth === '0px' &&
+        properties.every(name => /^border-(?:(?:top|right|bottom|left)-)?(?:width|style|color)$/.test(name))) {
+      kind = 'underline';
     }
-    return { kind, backgroundColor, color };
+    const underline = `${style.borderBottomWidth} ${style.borderBottomStyle} ${style.borderBottomColor || 'currentcolor'}`;
+    const value = { color, bg: backgroundColor, underline }[kind];
+    return { kind, value, explicitColor: Boolean(color && !backgroundColor) };
   }
 
   function getStyledSpans(doc, tags, start, end) {
@@ -428,7 +434,7 @@
         from, to, css: tag.css,
         innerFrom: doc.indexFromPos(tag.to),
         innerTo: doc.indexFromPos(tag.pair.from),
-        ...readColorStyle(tag.css),
+        ...readInlineStyle(tag.css),
       });
     }
     return spans;
@@ -436,98 +442,99 @@
 
   function splitSelectionAtTags(doc, tags, spans, start, end) {
     const ranges = [];
-    let cursor = start;
+    let runStart = 0;
+    const addRange = runEnd => {
+      const from = Math.max(runStart, start);
+      const to = Math.min(runEnd, end);
+      if (from < to) ranges.push({ start: from, end: to, runStart, runEnd });
+    };
     for (const tag of tags) {
       if (!tag.literal && !tag.pair && tag.name !== 'br') continue;
       const from = doc.indexFromPos(tag.from);
-      if (from >= end) break;
       const to = doc.indexFromPos(tag.to);
       // Existing style spans can already contain a paragraph break.
       if (tag.paragraphBreak && spans.some(span => span.innerFrom <= from && to <= span.innerTo)) continue;
-      if (to <= cursor) continue;
-      if (from > cursor) ranges.push({ start: cursor, end: from });
-      cursor = to;
+      addRange(from);
+      if (from >= end) return ranges;
+      runStart = Math.max(runStart, to);
     }
-    if (cursor < end) ranges.push({ start: cursor, end });
+    addRange(end);
     return ranges;
   }
 
-  function describeColorRange(doc, spans, { start, end }, kind, incoming) {
-    // Hidden tags can put the selection edge on either side of the tag.
-    const layers = spans.filter(span =>
-      span.from <= start && start <= span.innerFrom && span.innerTo <= end && end <= span.to
-    );
-    // Include adjacent layers only if they cover exactly the same visible text.
-    let outer = layers[0];
-    while (outer) {
-      const enclosing = spans.find(span => span.innerFrom === outer.from && span.innerTo === outer.to);
-      if (!enclosing) break;
-      layers.unshift(enclosing);
-      outer = enclosing;
-    }
-    let inner = layers[layers.length - 1];
-    while (inner) {
-      const nested = spans.find(span => span.from === inner.innerFrom && span.to === inner.innerTo);
-      if (!nested) break;
-      layers.push(nested);
-      inner = nested;
-    }
-
-    const replaceFrom = outer?.from ?? start;
-    const replaceTo = outer?.to ?? end;
-    const contentFrom = inner?.innerFrom ?? start;
-    const contentTo = inner?.innerTo ?? end;
-    const text = doc.getRange(doc.posFromIndex(contentFrom), doc.posFromIndex(contentTo));
-
-    const current = layers.findLastIndex(layer => layer.kind === kind);
-    const previous = layers[current];
-    const sameColor = kind === 'color'
-      ? previous?.color === incoming.color
-      : previous?.backgroundColor === incoming.backgroundColor;
-    const styles = layers.filter((_, index) => index !== current).map(layer => layer.css);
-    const enclosingColor = spans.some(span =>
-      span.innerFrom <= replaceFrom && span.innerTo >= replaceTo && span.color && !span.backgroundColor
-    );
-    return { from: replaceFrom, to: replaceTo, text, styles, sameColor, enclosingColor };
+  function wrapStyledText(text, styles) {
+    return styles.map(css => `<span style="${css}">`).join('') + text + '</span>'.repeat(styles.length);
   }
 
-  function applyColorSelection(doc, from, to, prefix, kind) {
+  function describeStyleRange(doc, spans, { start, end, runStart, runEnd }, incoming) {
+    const partial = start !== runStart || end !== runEnd;
+    const layers = [];
+    let from = runStart;
+    let to = runEnd;
+    for (let index = spans.length - 1; index >= 0; index--) {
+      const span = spans[index];
+      if (span.innerFrom !== from || span.innerTo !== to) continue;
+      if (partial && !span.kind) break;
+      layers.unshift(span);
+      from = span.from;
+      to = span.to;
+    }
+    if (partial && !layers.some(layer => layer.kind === incoming.kind)) layers.length = 0;
+
+    const replaceFrom = layers[0]?.from ?? start;
+    const replaceTo = layers[0]?.to ?? end;
+    const text = doc.getRange(doc.posFromIndex(start), doc.posFromIndex(end));
+    const originalStyles = layers.map(layer => layer.css);
+    const before = layers.length && start > runStart
+      ? wrapStyledText(doc.getRange(doc.posFromIndex(runStart), doc.posFromIndex(start)), originalStyles) : '';
+    const after = layers.length && end < runEnd
+      ? wrapStyledText(doc.getRange(doc.posFromIndex(end), doc.posFromIndex(runEnd)), originalStyles) : '';
+
+    const previous = layers.findLast(layer => layer.kind === incoming.kind);
+    const sameStyle = previous?.value === incoming.value;
+    const styles = layers.filter(layer => layer.kind !== incoming.kind).map(layer => layer.css);
+    const enclosingColor = spans.some(span =>
+      span.innerFrom <= replaceFrom && span.innerTo >= replaceTo && span.explicitColor
+    );
+    return { from: replaceFrom, to: replaceTo, before, after, text, styles, sameStyle, enclosingColor };
+  }
+
+  function applyStyleSelection(doc, from, to, prefix, kind) {
     const css = styledSpanPattern.exec(prefix)?.[1];
     if (!css) return false;
+    const incoming = readInlineStyle(css);
+    if (incoming.kind !== kind) return false;
 
     const start = doc.indexFromPos(from);
     const end = doc.indexFromPos(to);
     const tags = Array.from(scanInlineTags(doc).values()).flat();
     const spans = getStyledSpans(doc, tags, start, end);
-    const incoming = readColorStyle(css);
     // A single wrapper crossing an existing tag can move that tag's effect.
     // Keep each replacement within a run of text with the same enclosing tags.
     const ranges = splitSelectionAtTags(doc, tags, spans, start, end)
-      .map(range => describeColorRange(doc, spans, range, kind, incoming))
+      .map(range => describeStyleRange(doc, spans, range, incoming))
       .filter(range => range.text.trim());
     if (!ranges.length) return true;
 
     // A mixed selection applies the requested style everywhere. A second
     // application can remove it when every selected run has that style.
-    const removeStyle = ranges.every(range => range.sameColor);
+    const removeStyle = ranges.every(range => range.sameStyle);
     let selectionStart;
     let selectionEnd;
     let offset = 0;
     const changes = ranges.map(range => {
-      const { styles, text, enclosingColor } = range;
+      const { styles, before, after, text, enclosingColor } = range;
       if (!removeStyle) {
-        if (kind === 'color') {
-          // Explicit foreground overrides the highlight's fallback color.
-          styles.push(css);
+        if (kind === 'bg') {
+          styles.unshift(enclosingColor ? `background-color: ${incoming.value};` : css);
         } else {
-          styles.unshift(enclosingColor ? `background-color: ${incoming.backgroundColor};` : css);
+          styles.push(css);
         }
       }
 
       const opening = styles.map(style => `<span style="${style}">`).join('');
-      const closing = '</span>'.repeat(styles.length);
-      const replacement = opening + text + closing;
-      const textStart = range.from + offset + opening.length;
+      const replacement = before + opening + text + '</span>'.repeat(styles.length) + after;
+      const textStart = range.from + offset + before.length + opening.length;
       selectionStart ??= textStart;
       selectionEnd = textStart + text.length;
       offset += replacement.length - (range.to - range.from);
@@ -552,7 +559,7 @@
     const selected = doc.getSelection();
 
     cm.operation(() => {
-      if (selected && (styleKind === 'color' || styleKind === 'bg') && applyColorSelection(doc, selStart, selEnd, prefix, styleKind)) {
+      if (selected && styleKind && applyStyleSelection(doc, selStart, selEnd, prefix, styleKind)) {
         return;
       }
 
@@ -598,58 +605,6 @@
             }
           );
           return;
-        }
-      }
-
-      // Change an underline preset without nesting another underline span.
-      if (styleKind === 'underline' && selStart.line === selEnd.line && selected.length > 0) {
-        const lineText = doc.getLine(selStart.line) || '';
-        const textBefore = lineText.slice(0, selStart.ch);
-        const textAfter = lineText.slice(selEnd.ch);
-        const openMatch = /<span\s+style="([^"]+)">$/i.exec(textBefore);
-        const closeMatch = /^<\/span>/i.exec(textAfter);
-
-        if (openMatch && closeMatch) {
-          const existingStyle = openMatch[1];
-          const openTagLen = openMatch[0].length;
-          const closeTagLen = closeMatch[0].length;
-          if (/border-width\s*:/i.test(existingStyle)) {
-            const replaceFrom = { line: selStart.line, ch: selStart.ch - openTagLen };
-            const replaceTo = { line: selEnd.line, ch: selEnd.ch + closeTagLen };
-            const wrapped = `${prefix}${selected}${suffix}`;
-            doc.replaceRange(wrapped, replaceFrom, replaceTo);
-            doc.setSelection(
-              { line: selStart.line, ch: replaceFrom.ch + prefix.length },
-              {
-                line: selStart.line,
-                ch: replaceFrom.ch + prefix.length + selected.length,
-              }
-            );
-            return;
-          }
-        }
-      }
-
-      // In raw view the selection can include the underline tags themselves.
-      if (styleKind === 'underline' && selected.length > 0) {
-        const spanMatch = /^<span\s+style="([^"]+)">([\s\S]*?)<\/span>$/i.exec(
-          selected
-        );
-        if (spanMatch) {
-          const existingStyle = spanMatch[1];
-          const innerText = spanMatch[2];
-          if (/border-width\s*:/i.test(existingStyle)) {
-            const wrapped = `${prefix}${innerText}${suffix}`;
-            doc.replaceSelection(wrapped);
-            doc.setSelection(
-              { line: selStart.line, ch: selStart.ch + prefix.length },
-              {
-                line: selStart.line,
-                ch: selStart.ch + prefix.length + innerText.length,
-              }
-            );
-            return;
-          }
         }
       }
 
