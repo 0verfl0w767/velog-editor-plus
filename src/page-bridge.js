@@ -596,6 +596,78 @@
     cm.focus();
   }
 
+  function toggleHeading(cm, level) {
+    if (![2, 3, 4].includes(level)) return;
+    const doc = cm.getDoc();
+    const line = doc.getCursor().line;
+    const match = /^( {0,3})(?:(#{1,6})(?:[ \t]+|$))?/.exec(doc.getLine(line));
+    const prefix = match[2]?.length === level ? '' : '#'.repeat(level) + ' ';
+    doc.replaceRange(prefix, { line, ch: match[1].length }, { line, ch: match[0].length });
+  }
+
+  // Locate the URL separately so editing it preserves the label and optional title.
+  function findLinkDestination(text, start, end) {
+    const brackets = [];
+    for (let i = 0; i < text.length; i++) {
+      if (text[i] === '\\') {
+        i++;
+        continue;
+      }
+      if (text[i] === '[') brackets.push(i);
+      if (text[i] !== ']' || !brackets.length) continue;
+      const opening = brackets.pop();
+      if (text[i + 1] !== '(' || opening > start || text[opening - 1] === '!') continue;
+
+      let pos = i + 2;
+      while (/[ \t]/.test(text.charAt(pos)) && pos < text.length) pos++;
+      const angle = text[pos] === '<';
+      const from = angle ? ++pos : pos;
+      let depth = 0;
+      while (pos < text.length) {
+        const ch = text[pos];
+        if (ch === '\\' && pos + 1 < text.length) {
+          pos += 2;
+          continue;
+        }
+        if (angle ? ch === '>' : /\s/.test(ch) || (ch === ')' && !depth)) break;
+        if (ch === '(') depth++;
+        if (ch === ')') depth--;
+        pos++;
+      }
+      const to = pos;
+      if (angle && text[pos++] !== '>') continue;
+      const closing = /^(?:[ \t]+(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:\\.|[^)\\])*\)))?[ \t]*\)/.exec(text.slice(pos));
+      if (closing && end <= pos + closing[0].length) return { from, to };
+    }
+    return null;
+  }
+
+  function editLink(cm) {
+    const doc = cm.getDoc();
+    const start = doc.getCursor('start');
+    const end = doc.getCursor('end');
+    let first = start.line;
+    let last = end.line;
+    while (first > doc.firstLine() && doc.getLine(first - 1).trim()) first--;
+    while (last < doc.lastLine() && doc.getLine(last + 1).trim()) last++;
+    const blockStart = { line: first, ch: 0 };
+    const offset = doc.indexFromPos(blockStart);
+    const block = doc.getRange(blockStart, { line: last, ch: doc.getLine(last).length });
+    const url = findLinkDestination(block, doc.indexFromPos(start) - offset, doc.indexFromPos(end) - offset);
+    if (url) {
+      doc.setSelection(doc.posFromIndex(offset + url.from), doc.posFromIndex(offset + url.to));
+      return;
+    }
+
+    const label = doc.getSelection() || '링크';
+    const destination = 'https://';
+    const urlStart = doc.indexFromPos(start) + label.length + 3;
+    cm.operation(() => {
+      doc.replaceRange('[' + label + '](' + destination + ')', start, end);
+      doc.setSelection(doc.posFromIndex(urlStart), doc.posFromIndex(urlStart + destination.length));
+    });
+  }
+
   function handleInsertBlock(cm, params) {
     const doc = cm.getDoc();
     const text = params.text || '';
@@ -670,6 +742,16 @@
         case 'wrapInline':
           handleWrapInline(cm, params);
           response = { ok: true, ...buildState(cm, true) };
+          break;
+
+        case 'toggleHeading':
+          toggleHeading(cm, params.level);
+          response = { ok: true };
+          break;
+
+        case 'editLink':
+          editLink(cm);
+          response = { ok: true };
           break;
 
         case 'insertBlock':
