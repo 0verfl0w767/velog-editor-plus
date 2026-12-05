@@ -596,6 +596,70 @@
     cm.focus();
   }
 
+  function codeSpanMarkers(text) {
+    let width = 1;
+    for (const run of text.matchAll(/`+/g)) width = Math.max(width, run[0].length + 1);
+    const fence = '`'.repeat(width);
+    const pad = /^`|`$/.test(text) || (/^ .* $/s.test(text) && /[^ ]/.test(text));
+    return pad ? [fence + ' ', ' ' + fence] : [fence, fence];
+  }
+
+  function toggleMarkdown(cm, format) {
+    const doc = cm.getDoc();
+    const selectionStart = doc.getCursor('start');
+    const selected = doc.getRange(selectionStart, doc.getCursor('end'));
+    if (!selected) return;
+    const code = format === 'code';
+    const markers = { bold: '**', italic: '*', strike: '~~' };
+    if (!code && !Object.hasOwn(markers, format)) return;
+    const text = code ? selected : selected.trim();
+    if (!text) return;
+    const start = doc.indexFromPos(selectionStart) + selected.indexOf(text);
+    const end = start + text.length;
+    let from = start;
+    let to = end;
+    let inner = text;
+    let [opening, closing] = code ? codeSpanMarkers(text) : [markers[format], markers[format]];
+    const startPos = doc.posFromIndex(start);
+    const endPos = doc.posFromIndex(end);
+    const before = doc.getLine(startPos.line).slice(0, startPos.ch);
+    const after = doc.getLine(endPos.line).slice(endPos.ch);
+    const candidates = [[opening, closing]];
+    if (format === 'italic') candidates.push(['_', '_']);
+
+    // Prefer an outer pair to delimiters that belong to the selected text itself.
+    const outer = candidates.find(([left, right]) => {
+      if (!before.endsWith(left) || !after.startsWith(right)) return false;
+      if (format === 'italic') {
+        const beforeRun = before.match(left === '*' ? /\*+$/ : /_+$/)[0].length;
+        const afterRun = after.match(left === '*' ? /^\*+/ : /^_+/)[0].length;
+        return beforeRun % 2 === 1 && afterRun % 2 === 1;
+      }
+      return true;
+    });
+    if (outer) {
+      from -= outer[0].length;
+      to += outer[1].length;
+      opening = closing = '';
+    } else {
+      const pair = code ? text.match(/^(`+)(?!`)([\s\S]+?)(?<!`)\1$/) : null;
+      const enclosed = !code && candidates.find(([left, right]) =>
+        text.length > left.length + right.length && text.startsWith(left) && text.endsWith(right) &&
+        !(format === 'italic' && text.startsWith(left + left)));
+      if (pair || enclosed) {
+        inner = pair ? pair[2] : text.slice(enclosed[0].length, -enclosed[1].length);
+        if (pair && /^ .* $/s.test(inner) && /[^ ]/.test(inner)) inner = inner.slice(1, -1);
+        opening = closing = '';
+      }
+    }
+    cm.operation(() => {
+      doc.replaceRange(opening + inner + closing, doc.posFromIndex(from), doc.posFromIndex(to));
+      const innerStart = from + opening.length;
+      doc.setSelection(doc.posFromIndex(innerStart), doc.posFromIndex(innerStart + inner.length));
+    });
+    cm.focus();
+  }
+
   function toggleHeading(cm, level) {
     if (![2, 3, 4].includes(level)) return;
     const doc = cm.getDoc();
@@ -637,9 +701,28 @@
       const to = pos;
       if (angle && text[pos++] !== '>') continue;
       const closing = /^(?:[ \t]+(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:\\.|[^)\\])*\)))?[ \t]*\)/.exec(text.slice(pos));
-      if (closing && end <= pos + closing[0].length) return { from, to };
+      const linkEnd = closing && pos + closing[0].length;
+      if (closing && start < linkEnd && end <= linkEnd) return { from, to };
     }
     return null;
+  }
+
+  function escapeLinkLabel(label) {
+    // Preserve existing escapes and balanced brackets, including inline formatting.
+    const result = label.split('');
+    const open = [];
+    for (let i = 0; i < result.length; i++) {
+      if (result[i] === '\\') {
+        if (++i === result.length) result[i - 1] = '\\\\';
+      } else if (result[i] === '[') {
+        open.push(i);
+      } else if (result[i] === ']') {
+        if (open.length) open.pop();
+        else result[i] = '\\]';
+      }
+    }
+    for (const i of open) result[i] = '\\[';
+    return result.join('');
   }
 
   function editLink(cm) {
@@ -659,7 +742,7 @@
       return;
     }
 
-    const label = doc.getSelection() || '링크';
+    const label = escapeLinkLabel(doc.getRange(start, end) || '링크');
     const destination = 'https://';
     const urlStart = doc.indexFromPos(start) + label.length + 3;
     cm.operation(() => {
@@ -742,6 +825,11 @@
         case 'wrapInline':
           handleWrapInline(cm, params);
           response = { ok: true, ...buildState(cm, true) };
+          break;
+
+        case 'toggleMarkdown':
+          toggleMarkdown(cm, params.format);
+          response = { ok: true };
           break;
 
         case 'toggleHeading':

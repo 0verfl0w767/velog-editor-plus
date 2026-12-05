@@ -313,11 +313,8 @@
     if (bgBar) bgBar.setAttribute('fill', settings.lastBgColor);
   }
 
-  const inlineMarkers = { bold: '**', italic: '_', strike: '~~', code: '`' };
-
   function toggleInlineFormat(format) {
-    const marker = inlineMarkers[format];
-    sendBridgeCommand('wrapInline', { prefix: marker, suffix: marker });
+    sendBridgeCommand('toggleMarkdown', { format });
   }
 
   function applyUnderline(presetKey) {
@@ -1079,7 +1076,8 @@
       return true;
     }
 
-    if (e.ctrlKey === e.metaKey || e.altKey) return false;
+    const primaryModifier = isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+    if (!primaryModifier || e.altKey) return false;
     const key = shortcutLetter(e);
     const format = (e.shiftKey ? shiftedInlineShortcuts : inlineShortcuts)[key];
     const link = !e.shiftKey && key === 'k';
