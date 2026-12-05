@@ -313,6 +313,10 @@
     if (bgBar) bgBar.setAttribute('fill', settings.lastBgColor);
   }
 
+  function toggleInlineFormat(format) {
+    sendBridgeCommand('toggleMarkdown', { format });
+  }
+
   function applyUnderline(presetKey) {
     const key = presetKey || settings.lastUnderlineStyle || 'solid-current';
     if (key === 'custom') {
@@ -410,7 +414,7 @@
     pop.innerHTML = `
       <div class="veb-popover-header">
         <span>밑줄</span>
-        <span style="font-size:0.7rem;color:var(--veb-primary);font-weight:600;">Ctrl + U</span>
+        <span style="font-size:0.7rem;color:var(--veb-primary);font-weight:600;">⌘U / Ctrl+U</span>
       </div>
       <div class="veb-color-grid" id="veb-ul-grid"></div>
       <div class="veb-custom-color-row">
@@ -734,7 +738,7 @@
     const btnUnderline = document.createElement('button');
     btnUnderline.type = 'button';
     btnUnderline.className = 'veb-tool-btn';
-    btnUnderline.dataset.vebTooltip = '밑줄 (Ctrl+U)';
+    btnUnderline.dataset.vebTooltip = '밑줄 (⌘U / Ctrl+U)';
     btnUnderline.innerHTML = `
       <svg viewBox="0 0 24 24">
         <path d="M12 17c3.31 0 6-2.69 6-6V3h-2.5v8c0 1.93-1.57 3.5-3.5 3.5S8.5 12.93 8.5 11V3H6v8c0 3.31 2.69 6 6 6z"/>
@@ -941,11 +945,11 @@
     bar.className = 'veb-floating-bar';
 
     bar.innerHTML = `
-      <button type="button" class="veb-float-btn" data-fcmd="bold" title="굵게 (**)">${SVG_ICONS.bold}</button>
-      <button type="button" class="veb-float-btn" data-fcmd="italic" title="기울임 (_)">${SVG_ICONS.italic}</button>
-      <button type="button" class="veb-float-btn" data-fcmd="underline" title="출간유지 밑줄 (Ctrl+U)">${SVG_ICONS.underline}</button>
-      <button type="button" class="veb-float-btn" data-fcmd="strike" title="취소선 (~~)">${SVG_ICONS.strike}</button>
-      <button type="button" class="veb-float-btn" data-fcmd="code" title="인라인 코드 (\`)">${SVG_ICONS.codeTag}</button>
+      <button type="button" class="veb-float-btn" data-fcmd="bold" title="굵게 (⌘B / Ctrl+B)">${SVG_ICONS.bold}</button>
+      <button type="button" class="veb-float-btn" data-fcmd="italic" title="기울임 (⌘I / Ctrl+I)">${SVG_ICONS.italic}</button>
+      <button type="button" class="veb-float-btn" data-fcmd="underline" title="출간유지 밑줄 (⌘U / Ctrl+U)">${SVG_ICONS.underline}</button>
+      <button type="button" class="veb-float-btn" data-fcmd="strike" title="취소선 (⌘⇧X / Ctrl+Shift+X)">${SVG_ICONS.strike}</button>
+      <button type="button" class="veb-float-btn" data-fcmd="code" title="인라인 코드 (⌘⇧K / Ctrl+Shift+K)">${SVG_ICONS.codeTag}</button>
       <div class="veb-float-divider"></div>
       <button type="button" class="veb-float-dot" data-fcolor="#fa5252" style="background:#fa5252;" title="빨간 글자"></button>
       <button type="button" class="veb-float-dot" data-fcolor="#fd7e14" style="background:#fd7e14;" title="주황 글자"></button>
@@ -966,16 +970,10 @@
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
         const cmd = btn.dataset.fcmd;
-        if (cmd === 'bold') {
-          sendBridgeCommand('wrapInline', { prefix: '**', suffix: '**' });
-        } else if (cmd === 'italic') {
-          sendBridgeCommand('wrapInline', { prefix: '_', suffix: '_' });
-        } else if (cmd === 'underline') {
+        if (cmd === 'underline') {
           applyUnderline(settings.lastUnderlineStyle);
-        } else if (cmd === 'strike') {
-          sendBridgeCommand('wrapInline', { prefix: '~~', suffix: '~~' });
-        } else if (cmd === 'code') {
-          sendBridgeCommand('wrapInline', { prefix: '`', suffix: '`' });
+        } else {
+          toggleInlineFormat(cmd);
         }
         hideFloatingBar();
       });
@@ -1059,6 +1057,41 @@
   // =========================================================================
   // Keyboard Shortcuts
   // =========================================================================
+  const isMac = /Mac/.test(navigator.platform);
+  const inlineShortcuts = { b: 'bold', i: 'italic' };
+  const shiftedInlineShortcuts = { x: 'strike', k: 'code' };
+
+  function shortcutLetter(e) {
+    return /^[a-z]$/i.test(e.key) ? e.key.toLowerCase() : (e.code || '').replace(/^Key/, '').toLowerCase();
+  }
+
+  function handleEditorShortcut(e) {
+    if (e.isComposing || e.keyCode === 229 || e.defaultPrevented) return false;
+
+    const headingModifiers = isMac ? e.ctrlKey && !e.shiftKey : e.shiftKey && !e.ctrlKey;
+    if (headingModifiers && e.altKey && !e.metaKey && /^Digit[234]$/.test(e.code)) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!e.repeat) sendBridgeCommand('toggleHeading', { level: Number(e.code.slice(-1)) });
+      return true;
+    }
+
+    const primaryModifier = isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+    if (!primaryModifier || e.altKey) return false;
+    const key = shortcutLetter(e);
+    const format = (e.shiftKey ? shiftedInlineShortcuts : inlineShortcuts)[key];
+    const link = !e.shiftKey && key === 'k';
+    if (!link && !(format && sendBridgeCommand('getState').hasSelection)) return false;
+
+    e.preventDefault();
+    e.stopPropagation();
+    if (!e.repeat) {
+      if (link) sendBridgeCommand('editLink');
+      else toggleInlineFormat(format);
+    }
+    return true;
+  }
+
   window.addEventListener(
     'keydown',
     (e) => {
@@ -1072,7 +1105,7 @@
       const isMod = e.ctrlKey || e.metaKey;
 
       // Alt + V -> Toggle HTML Tag Show/Hide (works anywhere on write page)
-      if (e.altKey && !isMod && e.key.toLowerCase() === 'v') {
+      if (e.altKey && !isMod && shortcutLetter(e) === 'v') {
         e.preventDefault();
         e.stopPropagation();
         toggleCleanMode();
@@ -1089,6 +1122,8 @@
         return;
       }
 
+      if (target?.closest?.('.CodeMirror') && handleEditorShortcut(e)) return;
+
       // Ctrl/Cmd + U -> Underline
       if (isMod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'u') {
         e.preventDefault();
@@ -1098,7 +1133,7 @@
       }
 
       // Alt + C -> Text Color
-      if (e.altKey && !isMod && e.key.toLowerCase() === 'c') {
+      if (e.altKey && !isMod && shortcutLetter(e) === 'c') {
         e.preventDefault();
         e.stopPropagation();
         applyTextColor(settings.lastTextColor);
@@ -1106,7 +1141,7 @@
       }
 
       // Alt + H -> Highlight
-      if (e.altKey && !isMod && e.key.toLowerCase() === 'h') {
+      if (e.altKey && !isMod && shortcutLetter(e) === 'h') {
         e.preventDefault();
         e.stopPropagation();
         applyHighlight(settings.lastBgColor, settings.lastBgFgColor);
