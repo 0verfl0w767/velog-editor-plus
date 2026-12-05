@@ -313,6 +313,10 @@
     if (bgBar) bgBar.setAttribute('fill', settings.lastBgColor);
   }
 
+  function toggleBold() {
+    sendBridgeCommand('wrapInline', { prefix: '**', suffix: '**' });
+  }
+
   function applyUnderline(presetKey) {
     const key = presetKey || settings.lastUnderlineStyle || 'solid-current';
     if (key === 'custom') {
@@ -941,7 +945,7 @@
     bar.className = 'veb-floating-bar';
 
     bar.innerHTML = `
-      <button type="button" class="veb-float-btn" data-fcmd="bold" title="굵게 (**)">${SVG_ICONS.bold}</button>
+      <button type="button" class="veb-float-btn" data-fcmd="bold" title="굵게 (⌘B / Ctrl+B)">${SVG_ICONS.bold}</button>
       <button type="button" class="veb-float-btn" data-fcmd="italic" title="기울임 (_)">${SVG_ICONS.italic}</button>
       <button type="button" class="veb-float-btn" data-fcmd="underline" title="출간유지 밑줄 (Ctrl+U)">${SVG_ICONS.underline}</button>
       <button type="button" class="veb-float-btn" data-fcmd="strike" title="취소선 (~~)">${SVG_ICONS.strike}</button>
@@ -967,7 +971,7 @@
         e.stopPropagation();
         const cmd = btn.dataset.fcmd;
         if (cmd === 'bold') {
-          sendBridgeCommand('wrapInline', { prefix: '**', suffix: '**' });
+          toggleBold();
         } else if (cmd === 'italic') {
           sendBridgeCommand('wrapInline', { prefix: '_', suffix: '_' });
         } else if (cmd === 'underline') {
@@ -1086,6 +1090,15 @@
         (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA') &&
         !target.closest('.CodeMirror')
       ) {
+        return;
+      }
+
+      if (e.ctrlKey !== e.metaKey && !e.altKey && !e.shiftKey && !e.isComposing &&
+          e.key.toLowerCase() === 'b' && target?.closest?.('.CodeMirror') &&
+          sendBridgeCommand('getState').hasSelection) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!e.repeat) toggleBold();
         return;
       }
 
