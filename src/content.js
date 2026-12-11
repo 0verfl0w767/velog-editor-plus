@@ -198,6 +198,7 @@
 
   let activePopover = null;
   let activePopoverAnchor = null;
+  const imageEditButtonSelector = '.veb-cm-image-edit, .veb-cm-image-edit-icon';
   let floatingBarEl = null;
   let statusBarEl = null;
 
@@ -543,7 +544,7 @@
     if (!image) {
       const help = document.createElement('p');
       help.className = 'veb-image-help';
-      help.textContent = '본문의 사진을 누르거나 사진이 있는 줄에 커서를 두세요.';
+      help.textContent = '본문 사진 옆의 편집 아이콘을 누르거나 사진이 있는 줄에 커서를 두세요.';
       pop.appendChild(help);
       return;
     }
@@ -645,8 +646,8 @@
   }
 
   document.addEventListener('veb:edit-image', event => {
-    const button = event.target.closest?.('.CodeMirror .veb-cm-image-edit');
-    if (!button) return;
+    const button = event.target.closest?.(imageEditButtonSelector);
+    if (!button?.closest('.CodeMirror')) return;
     hideFloatingBar();
     openPopover(button, pop => buildImagePopover(pop, event.detail));
     activePopover?.querySelector('.veb-image-ratio-button[aria-pressed="true"]')?.focus();
@@ -942,20 +943,6 @@
       openPopover(btnImage, buildImagePopover);
     });
 
-    const imageSource = document.createElement('a');
-    imageSource.id = 'veb-image-source-link';
-    imageSource.className = 'veb-tool-btn veb-image-source-link';
-    imageSource.textContent = '![]()';
-    imageSource.target = '_blank';
-    imageSource.rel = 'noopener noreferrer';
-    imageSource.setAttribute('role', 'link');
-    imageSource.setAttribute('aria-label', '원본 이미지 열기 (새 탭)');
-    imageSource.setAttribute('aria-disabled', 'true');
-    imageSource.dataset.vebTooltip = '본문에서 사진을 선택하세요';
-    const imageTools = document.createElement('div');
-    imageTools.className = 'veb-image-tools';
-    imageTools.append(btnImage, imageSource);
-
     // 4. Table Generator Button
     const btnTable = document.createElement('button');
     btnTable.type = 'button';
@@ -997,7 +984,7 @@
     group.appendChild(btnUnderline);
     group.appendChild(btnTextColor);
     group.appendChild(btnHighlight);
-    group.appendChild(imageTools);
+    group.appendChild(btnImage);
     group.appendChild(btnTable);
     group.appendChild(btnSnippets);
     group.appendChild(sepToggle);
@@ -1072,17 +1059,6 @@
   }
 
   function refreshStatusUI() {
-    const imageSource = document.getElementById('veb-image-source-link');
-    if (imageSource) {
-      const source = latestEditorState.imageSource;
-      const href = typeof source === 'string' && /^https?:\/\/[^\s]+$/i.test(source) ? source : null;
-      if (imageSource.getAttribute('href') !== href) {
-        if (href) imageSource.setAttribute('href', href);
-        else imageSource.removeAttribute('href');
-        imageSource.setAttribute('aria-disabled', String(!href));
-        imageSource.dataset.vebTooltip = href ? '원본 이미지 열기' : '본문에서 사진을 선택하세요';
-      }
-    }
     if (!statusBarEl) return;
     const stats = latestEditorState.stats || {
       charCount: 0,
@@ -1234,7 +1210,7 @@
       if (e.key === 'Escape' && activePopover) {
         const anchor = activePopoverAnchor;
         closePopover();
-        if (anchor?.matches('.veb-cm-image-edit') && anchor.isConnected) anchor.focus();
+        if (anchor?.matches(imageEditButtonSelector) && anchor.isConnected) anchor.focus();
         return;
       }
 
@@ -1296,7 +1272,7 @@
     if (
       activePopover &&
       !activePopover.contains(e.target) &&
-      !e.target.closest('.veb-tool-btn, .veb-cm-image-edit')
+      !e.target.closest('.veb-tool-btn, ' + imageEditButtonSelector)
     ) {
       closePopover();
     }
