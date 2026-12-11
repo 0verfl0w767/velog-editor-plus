@@ -11,6 +11,7 @@
   let cleanModeEnabled = true;
   let activeMarkers = [];
   let activeFormatPairs = [];
+  let activeImageMarkers = [];
   let imageEditSession = null;
 
   const styledSpanPattern = /^<span\s+style="([^"]*)"\s*>$/i;
@@ -68,7 +69,7 @@
     } catch (e) {}
   }
 
-  function clearAllMarkers() {
+  function clearInlineMarkers() {
     for (let i = 0; i < activeMarkers.length; i++) {
       try {
         activeMarkers[i].clear();
@@ -173,27 +174,80 @@
     return chip;
   }
 
-  function markImageLine(doc, { from, to, image }) {
+  function markImageLine(doc, { from, to, image, source }) {
+    const widget = document.createElement('span');
+    widget.className = 'veb-cm-image';
     const button = document.createElement('button');
     button.type = 'button';
-    button.className = 'veb-cm-image-chip';
-    button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2Zm0 2v9l-3-3-4 4-2-2-5 5V5h14Zm-9 5a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z"/></svg><span></span>';
+    button.className = 'veb-cm-image-edit';
     const label = image.caption || image.alt;
-    button.lastElementChild.textContent = label || '사진 편집';
-    if (label) {
-      const editLabel = document.createElement('span');
-      editLabel.className = 'veb-cm-image-edit-label';
-      editLabel.textContent = '편집';
-      button.appendChild(editLabel);
-    }
     button.setAttribute('aria-label', label ? '사진 편집 · ' + label : '사진 편집');
     button.title = '사진 편집';
-    const marker = doc.markText(from, to, { replacedWith: button, inclusiveLeft: false, inclusiveRight: false });
-    activeMarkers.push(marker);
+
+    const thumbnail = document.createElement('img');
+    thumbnail.alt = image.alt;
+    thumbnail.loading = 'lazy';
+    thumbnail.decoding = 'async';
+    thumbnail.referrerPolicy = 'no-referrer';
+    thumbnail.draggable = false;
+    if (image.ratio) {
+      const [width, height] = image.ratio.split(':').map(Number);
+      thumbnail.style.width = Math.round(120 * width / height) + 'px';
+      thumbnail.style.aspectRatio = width + ' / ' + height;
+      thumbnail.style.objectFit = image.fit;
+    }
+    const missing = document.createElement('span');
+    missing.className = 'veb-cm-image-missing';
+    missing.textContent = '사진을 불러오지 못했어요';
+    missing.hidden = true;
+    button.append(thumbnail, missing);
+
+    const info = document.createElement('span');
+    info.className = 'veb-cm-image-info';
+    if (label) {
+      const description = document.createElement('span');
+      description.className = 'veb-cm-image-label';
+      description.textContent = label;
+      info.appendChild(description);
+    }
+    const original = document.createElement('a');
+    original.href = image.originalSrc || image.src;
+    original.target = '_blank';
+    original.rel = 'noopener noreferrer';
+    original.textContent = '원본 링크 ↗';
+    info.appendChild(original);
+    widget.append(button, info);
+
+    const marker = doc.markText(from, to, { replacedWith: widget, inclusiveLeft: false, inclusiveRight: false });
+    activeImageMarkers.push({ doc, marker, source });
+    thumbnail.addEventListener('load', () => marker.changed(), { once: true });
+    thumbnail.addEventListener('error', () => {
+      thumbnail.hidden = true;
+      missing.hidden = false;
+      marker.changed();
+    }, { once: true });
+    thumbnail.src = image.src;
     button.addEventListener('click', () => {
       const range = marker.find();
       if (range) button.dispatchEvent(new CustomEvent('veb:edit-image', { bubbles: true, detail: range.from.line }));
     });
+  }
+
+  function syncImageMarkers(doc, pictures) {
+    // Keep the thumbnail mounted when edits elsewhere move its source line.
+    const pending = new Set(pictures.values());
+    activeImageMarkers = activeImageMarkers.filter(({ doc: markedDoc, marker, source }) => {
+      const range = marker.find();
+      const picture = markedDoc === doc && range && pictures.get(range.from.line);
+      if (picture && picture.source === source && range.from.ch === picture.from.ch &&
+          range.to.line === picture.to.line && range.to.ch === picture.to.ch) {
+        pending.delete(picture);
+        return true;
+      }
+      marker.clear();
+      return false;
+    });
+    for (const picture of pending) markImageLine(doc, picture);
   }
 
   function scanInlineTags(doc) {
@@ -325,19 +379,25 @@
     if (typeof doc.markText !== 'function') return;
 
     cm.operation(() => {
-      clearAllMarkers();
-      if (!cleanModeEnabled) return;
+      clearInlineMarkers();
+      const pictures = new Map();
+      if (!cleanModeEnabled) {
+        syncImageMarkers(doc, pictures);
+        return;
+      }
 
       const tagsByLine = scanInlineTags(doc);
       const protectedImages = getImageProtectedRanges(tagsByLine);
+      for (let line = doc.firstLine(); line <= doc.lastLine(); line++) {
+        const picture = readImageLine(doc, line, protectedImages);
+        if (picture) pictures.set(line, picture);
+      }
+      syncImageMarkers(doc, pictures);
+
       const styles = [];
       const openingMarkers = new Map();
       for (let line = doc.firstLine(); line <= doc.lastLine(); line++) {
-        const picture = readImageLine(doc, line, protectedImages);
-        if (picture) {
-          markImageLine(doc, picture);
-          continue;
-        }
+        if (pictures.has(line)) continue;
         let start = 0;
         for (const tag of tagsByLine.get(line) || []) {
           const isBreak = tag.name === 'br';

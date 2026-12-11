@@ -691,46 +691,77 @@
   color: var(--veb-primary);
 }
 
-.veb-cm-image-chip {
+.veb-cm-image {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  max-width: min(30ch, 58vw);
-  padding: 3px 8px;
-  border: 1px solid var(--veb-border);
-  border-radius: 6px;
-  background: var(--veb-bg-subtle);
+  gap: 12px;
+  max-width: min(100%, 80vw);
+  padding: 3px 0;
   color: var(--veb-text-sub);
-  font: 600 0.75rem/1.4 Pretendard, system-ui, sans-serif;
+  font: 0.75rem/1.5 Pretendard, system-ui, sans-serif;
   vertical-align: middle;
+}
+
+.veb-cm-image-edit {
+  display: block;
+  flex: none;
+  max-width: min(192px, 42vw);
+  padding: 0;
+  border: 1px solid var(--veb-border);
+  border-radius: 7px;
+  background: var(--veb-bg-subtle);
+  color: inherit;
+  font: inherit;
   cursor: pointer;
 }
 
-.veb-cm-image-chip:hover,
-.veb-cm-image-chip.veb-active {
+.veb-cm-image-edit:hover,
+.veb-cm-image-edit.veb-active {
   border-color: var(--veb-primary);
-  color: var(--veb-primary);
 }
 
-.veb-cm-image-chip:focus-visible {
+.veb-cm-image-edit:focus-visible,
+.veb-cm-image-info > a:focus-visible {
   outline: 2px solid var(--veb-primary);
-  outline-offset: 1px;
+  outline-offset: 2px;
 }
 
-.veb-cm-image-chip svg {
-  flex: 0 0 13px;
-  width: 13px;
-  height: 13px;
-  fill: currentColor;
+.veb-cm-image-edit img {
+  display: block;
+  max-width: min(190px, calc(42vw - 2px));
+  max-height: 120px;
+  height: auto;
+  border-radius: inherit;
+  object-fit: contain;
 }
 
-.veb-cm-image-chip span {
+.veb-cm-image [hidden] {
+  display: none;
+}
+
+.veb-cm-image-missing {
+  display: block;
+  padding: 6px 8px;
+  white-space: normal;
+}
+
+.veb-cm-image-info {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  max-width: 18ch;
+}
+
+.veb-cm-image-label {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.veb-cm-image-chip .veb-cm-image-edit-label {
-  flex: none;
+.veb-cm-image-info > a {
+  justify-self: start;
   color: var(--veb-primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  white-space: nowrap;
 }

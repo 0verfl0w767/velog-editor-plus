@@ -543,7 +543,7 @@
     if (!image) {
       const help = document.createElement('p');
       help.className = 'veb-image-help';
-      help.textContent = '본문의 사진 편집 버튼을 누르거나 사진이 있는 줄에 커서를 두세요.';
+      help.textContent = '본문의 사진을 누르거나 사진이 있는 줄에 커서를 두세요.';
       pop.appendChild(help);
       return;
     }
@@ -645,7 +645,7 @@
   }
 
   document.addEventListener('veb:edit-image', event => {
-    const button = event.target.closest?.('.CodeMirror .veb-cm-image-chip');
+    const button = event.target.closest?.('.CodeMirror .veb-cm-image-edit');
     if (!button) return;
     hideFloatingBar();
     openPopover(button, pop => buildImagePopover(pop, event.detail));
@@ -1209,7 +1209,7 @@
       if (e.key === 'Escape' && activePopover) {
         const anchor = activePopoverAnchor;
         closePopover();
-        if (anchor?.matches('.veb-cm-image-chip') && anchor.isConnected) anchor.focus();
+        if (anchor?.matches('.veb-cm-image-edit') && anchor.isConnected) anchor.focus();
         return;
       }
 
@@ -1271,7 +1271,7 @@
     if (
       activePopover &&
       !activePopover.contains(e.target) &&
-      !e.target.closest('.veb-tool-btn, .veb-cm-image-chip')
+      !e.target.closest('.veb-tool-btn, .veb-cm-image-edit')
     ) {
       closePopover();
     }
