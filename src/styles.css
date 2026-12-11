@@ -265,25 +265,29 @@
   box-sizing: border-box;
 }
 
-.veb-image-ratios {
+.veb-image-choices {
   min-width: 0;
   margin: 0;
   padding: 0;
   border: 0;
 }
 
-.veb-image-ratios legend {
+.veb-image-choices legend {
   padding: 0;
   margin-bottom: 6px;
 }
 
-.veb-image-ratio-options {
+.veb-image-choice-options {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 4px;
 }
 
-.veb-image-ratio-button[aria-pressed="true"] {
+.veb-image-width-choices .veb-image-choice-options {
+  grid-template-columns: repeat(auto-fit, minmax(48px, 1fr));
+}
+
+.veb-image-choice[aria-pressed="true"] {
   border-color: var(--veb-primary);
   background: color-mix(in srgb, var(--veb-primary) 12%, var(--veb-bg-surface));
   color: var(--veb-text-main);

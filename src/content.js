@@ -564,31 +564,49 @@
       return input;
     }
 
-    const ratios = ['', '1:1', '1:2', '2:1', '4:3', '16:9', '2:3', '9:16', 'custom'];
-    const initialRatio = image.ratio || '';
-    let selectedRatio = ratios.includes(initialRatio) ? initialRatio : 'custom';
-    const ratioGroup = document.createElement('fieldset');
-    ratioGroup.className = 'veb-image-ratios';
-    const legend = document.createElement('legend');
-    legend.textContent = '사진 비율';
-    const options = document.createElement('div');
-    options.className = 'veb-image-ratio-options';
-    const buttons = ratios.map(value => {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'veb-btn veb-image-ratio-button';
-      button.textContent = value === '' ? '원본' : value === 'custom' ? '직접 입력' : value;
-      button.addEventListener('click', () => {
-        selectedRatio = value;
-        status.hidden = true;
-        updateForm();
-        if (value === 'custom') customRatio.focus();
+    function addChoices(title, choices, selected, onSelect) {
+      const group = document.createElement('fieldset');
+      group.className = 'veb-image-choices';
+      const legend = document.createElement('legend');
+      legend.textContent = title;
+      const options = document.createElement('div');
+      options.className = 'veb-image-choice-options';
+      const buttons = choices.map(([value, label]) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'veb-btn veb-image-choice';
+        button.textContent = label;
+        button.setAttribute('aria-pressed', String(value === selected));
+        button.addEventListener('click', () => {
+          buttons.forEach(option => option.setAttribute('aria-pressed', String(option === button)));
+          status.hidden = true;
+          onSelect(value);
+        });
+        options.appendChild(button);
+        return button;
       });
-      options.appendChild(button);
-      return button;
+      group.append(legend, options);
+      form.appendChild(group);
+      return group;
+    }
+
+    let selectedWidth = image.width ?? '';
+    const widths = [['', '자동'], ['25%', '25%'], ['50%', '50%'], ['75%', '75%']];
+    if (!widths.some(([value]) => value === selectedWidth)) {
+      widths.push([selectedWidth, selectedWidth.endsWith('%') ? selectedWidth : selectedWidth + 'px']);
+    }
+    const widthGroup = addChoices('사진 너비', widths, selectedWidth, value => { selectedWidth = value; });
+    widthGroup.classList.add('veb-image-width-choices');
+
+    const ratios = ['1:1', '1:2', '2:1', '4:3', '16:9', '2:3', '9:16'];
+    const ratioChoices = [['', '원본'], ...ratios.map(value => [value, value]), ['custom', '직접 입력']];
+    const initialRatio = image.ratio || '';
+    let selectedRatio = initialRatio && !ratios.includes(initialRatio) ? 'custom' : initialRatio;
+    addChoices('사진 비율', ratioChoices, selectedRatio, value => {
+      selectedRatio = value;
+      syncCustomRatio();
+      if (value === 'custom') customRatio.focus();
     });
-    ratioGroup.append(legend, options);
-    form.appendChild(ratioGroup);
 
     const customRatio = makeInput(selectedRatio === 'custom' ? initialRatio : '');
     customRatio.placeholder = '예: 3:2';
@@ -614,16 +632,13 @@
       return selectedRatio === 'custom' ? customRatio.value : selectedRatio;
     }
 
-    function updateForm() {
-      buttons.forEach((button, index) =>
-        button.setAttribute('aria-pressed', String(ratios[index] === selectedRatio))
-      );
+    function syncCustomRatio() {
       customField.hidden = customRatio.disabled = selectedRatio !== 'custom';
       if (pop.isConnected && activePopoverAnchor) positionPopover(activePopoverAnchor, pop);
     }
 
     form.addEventListener('input', () => { status.hidden = true; });
-    updateForm();
+    syncCustomRatio();
     form.addEventListener('submit', event => {
       event.preventDefault();
       const ratio = enteredRatio();
@@ -635,7 +650,7 @@
         positionPopover(activePopoverAnchor, pop);
         return;
       }
-      const response = sendBridgeCommand('applyImageEdit', { ratio, caption: caption.value });
+      const response = sendBridgeCommand('applyImageEdit', { ratio, width: selectedWidth, caption: caption.value });
       if (response.ok) closePopover();
       else {
         status.textContent = '사진이 있는 줄을 다시 선택해 주세요.';
@@ -650,7 +665,7 @@
     if (!button?.closest('.CodeMirror')) return;
     hideFloatingBar();
     openPopover(button, pop => buildImagePopover(pop, event.detail));
-    activePopover?.querySelector('.veb-image-ratio-button[aria-pressed="true"]')?.focus();
+    activePopover?.querySelector('.veb-image-choice[aria-pressed="true"]')?.focus();
   });
 
   function buildTablePopover(pop) {

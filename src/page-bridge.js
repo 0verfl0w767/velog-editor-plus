@@ -736,9 +736,13 @@
     return value === '' || (/^[1-9]\d{0,3}$/.test(value) && Number(value) <= 4096);
   }
 
+  function validImageWidth(value) {
+    return typeof value === 'string' && (validImageDimension(value) || /^(?:[1-9]\d?|100)%$/.test(value));
+  }
+
   function validateImage(image) {
     if (!/^https?:\/\/[^\s]+$/i.test(image.src) ||
-        (image.width !== '100%' && !validImageDimension(image.width)) || !validImageDimension(image.height)) return null;
+        !validImageWidth(image.width) || !validImageDimension(image.height)) return null;
     try {
       return new URL(image.src).hostname ? image : null;
     } catch {
@@ -872,17 +876,20 @@
     const picture = readImageLine(doc, line, getImageProtectedRanges(scanInlineTags(doc)));
     if (!picture) return null;
     imageEditSession = { cm, doc, ...picture };
-    return { caption: picture.image.caption, ratio: picture.image.ratio };
+    return { caption: picture.image.caption, ratio: picture.image.ratio, width: picture.image.width };
   }
 
   function getImageChanges(cm, params) {
     const session = imageEditSession;
     if (!session || session.cm !== cm || session.doc !== cm.getDoc()) return null;
     const { doc, from, to, source, image } = session;
-    const { caption, ratio } = params;
+    const { caption, ratio, width } = params;
     if (doc.getRange(from, to) !== source || typeof caption !== 'string' || /[\r\n]/.test(caption) ||
-        (ratio !== '' && !validImageRatio(ratio))) return null;
-    const edited = { ...image, src: image.originalSrc || image.src, caption, ratio, fit: image.fit || 'cover' };
+        (ratio !== '' && !validImageRatio(ratio)) || !validImageWidth(width)) return null;
+    const edited = {
+      ...image, src: image.originalSrc || image.src, caption, ratio, width, fit: image.fit || 'cover',
+      height: width === image.width ? image.height : '',
+    };
     return { session, edited };
   }
 
@@ -898,7 +905,8 @@
     const change = getImageChanges(cm, params);
     if (!change) return false;
     const { edited, session } = change;
-    const unchanged = !session.existing && !edited.ratio && edited.caption === session.image.caption;
+    const unchanged = !session.existing && !edited.ratio &&
+      edited.caption === session.image.caption && edited.width === session.image.width;
     if (!unchanged && renderEditedImage(edited) !== session.source) {
       cm.operation(() => replaceEditedImage(session.doc, session, edited));
     }
