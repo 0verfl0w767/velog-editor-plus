@@ -171,6 +171,14 @@
     return chip;
   }
 
+  function nextFence(text, fence) {
+    const delimiter = /^\s*(`{3,}|~{3,})(.*)$/.exec(text);
+    if (!delimiter) return fence;
+    const [, marker, rest] = delimiter;
+    if (fence) return marker.startsWith(fence) && !rest.trim() ? '' : fence;
+    return marker[0] === '~' || !rest.includes('`') ? marker : '';
+  }
+
   function scanInlineTags(doc) {
     const lines = new Map();
     const openTags = [];
@@ -262,17 +270,15 @@
 
     for (let line = firstLine; line <= lastLine; line++) {
       const text = doc.getLine(line);
-      const delimiter = /^\s*(`{3,}|~{3,})(.*)$/.exec(text);
-      const startsFence = delimiter && (delimiter[1][0] === '~' || !delimiter[2].includes('`'));
-      if (fence || startsFence) {
-        if (!fence) {
+      const previousFence = fence;
+      fence = nextFence(text, fence);
+      if (previousFence || fence) {
+        if (!previousFence) {
           scanBlock(line - 1);
           openTags.length = 0;
-          fence = delimiter[1];
           fenceStart = line;
-        } else if (delimiter && delimiter[1].startsWith(fence) && !delimiter[2].trim()) {
+        } else if (!fence) {
           excludeBlock(fenceStart, line);
-          fence = '';
         }
         blockStart = line + 1;
       } else if (!text.trim()) {
@@ -643,13 +649,22 @@
       opening = closing = '';
     } else {
       const pair = code ? text.match(/^(`+)(?!`)([\s\S]+?)(?<!`)\1$/) : null;
-      const enclosed = !code && candidates.find(([left, right]) =>
-        text.length > left.length + right.length && text.startsWith(left) && text.endsWith(right) &&
-        !(format === 'italic' && text.startsWith(left + left)));
+      const enclosed = !code && candidates.find(([left, right]) => {
+        if (text.length <= left.length + right.length || !text.startsWith(left) || !text.endsWith(right)) {
+          return false;
+        }
+        if (format !== 'italic') return true;
+        if (text.startsWith(left + left) || text.endsWith(right + right)) return false;
+        // Two separate spans, e.g. *a* + *b*, do not share an outer pair.
+        const innerMarks = left === '*' ? /(?<![\\*])\*(?!\*)/g : /(?<![\\_])_(?!_)/g;
+        return (text.slice(1, -1).match(innerMarks) || []).length < 2;
+      });
       if (pair || enclosed) {
         inner = pair ? pair[2] : text.slice(enclosed[0].length, -enclosed[1].length);
         if (pair && /^ .* $/s.test(inner) && /[^ ]/.test(inner)) inner = inner.slice(1, -1);
         opening = closing = '';
+      } else if (format === 'italic' && /^\*(?!\*)[\s\S]*(?<!\*)\*$/.test(text)) {
+        opening = closing = '_';
       }
     }
     cm.operation(() => {
@@ -664,6 +679,12 @@
     if (![2, 3, 4].includes(level)) return;
     const doc = cm.getDoc();
     const line = doc.getCursor().line;
+    let fence = '';
+    for (let i = doc.firstLine(); i < line; i++) {
+      fence = nextFence(doc.getLine(i), fence);
+    }
+    // A heading on either delimiter would change where the code block ends.
+    if (fence || nextFence(doc.getLine(line), fence)) return;
     const match = /^( {0,3})(?:(#{1,6})(?:[ \t]+|$))?/.exec(doc.getLine(line));
     const prefix = match[2]?.length === level ? '' : '#'.repeat(level) + ' ';
     doc.replaceRange(prefix, { line, ch: match[1].length }, { line, ch: match[0].length });
@@ -742,12 +763,31 @@
       return;
     }
 
-    const label = escapeLinkLabel(doc.getRange(start, end) || '링크');
+    // A Markdown link cannot span a blank line. Keep paragraph breaks intact
+    // and select every destination so one paste fills all of them.
+    const selected = doc.getRange(start, end) || '링크';
     const destination = 'https://';
-    const urlStart = doc.indexFromPos(start) + label.length + 3;
+    const urlStarts = [];
+    const startIndex = doc.indexFromPos(start);
+    let replacement = '';
+    for (const part of selected.split(/(\r?\n(?:[ \t]*\r?\n)+)/)) {
+      const label = part.trim();
+      if (!label) {
+        replacement += part;
+        continue;
+      }
+      const labelStart = part.indexOf(label);
+      replacement += part.slice(0, labelStart) + '[' + escapeLinkLabel(label) + '](';
+      urlStarts.push(startIndex + replacement.length);
+      replacement += destination + ')' + part.slice(labelStart + label.length);
+    }
+    if (!urlStarts.length) return;
     cm.operation(() => {
-      doc.replaceRange('[' + label + '](' + destination + ')', start, end);
-      doc.setSelection(doc.posFromIndex(urlStart), doc.posFromIndex(urlStart + destination.length));
+      doc.replaceRange(replacement, start, end);
+      doc.setSelections(urlStarts.map(index => ({
+        anchor: doc.posFromIndex(index),
+        head: doc.posFromIndex(index + destination.length),
+      })));
     });
   }
 
