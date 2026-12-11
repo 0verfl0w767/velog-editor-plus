@@ -237,6 +237,55 @@
   }
 }
 
+.veb-image-popover {
+  width: min(320px, calc(100vw - 24px));
+  max-height: calc(100vh - 24px);
+  overflow: auto;
+}
+
+.veb-image-form,
+.veb-image-form fieldset {
+  display: grid;
+  gap: 8px;
+}
+
+.veb-image-form fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 8px;
+  border: 1px solid var(--veb-border);
+  border-radius: 6px;
+}
+
+.veb-image-form legend {
+  padding: 0 4px;
+  font-weight: 600;
+}
+
+.veb-image-form label {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  align-items: center;
+  gap: 6px;
+}
+
+.veb-image-form input,
+.veb-image-form select {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.veb-image-form button {
+  justify-self: end;
+}
+
+.veb-image-help {
+  max-width: 275px;
+  margin: 6px 0 2px;
+  line-height: 1.55;
+  color: var(--veb-text-sub);
+}
+
 .veb-popover-header {
   display: flex;
   align-items: center;

@@ -11,6 +11,7 @@
     eye: '<svg viewBox="0 0 24 24"><path d="M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zM12 17c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5zm0-8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z"/></svg>',
     eyeOff: '<svg viewBox="0 0 24 24"><path d="M12 7c2.76 0 5 2.24 5 5 0 .65-.13 1.26-.36 1.83l2.92 2.92c1.51-1.26 2.7-2.89 3.43-4.75-1.73-4.39-6-7.5-11-7.5-1.4 0-2.74.25-3.98.7l2.16 2.16C10.74 7.13 11.35 7 12 7zM2 4.27l2.28 2.28.46.46C3.08 8.3 1.78 10.02 1 12c1.73 4.39 6 7.5 11 7.5 1.55 0 3.03-.3 4.38-.84l.42.42L19.73 22 21 20.73 3.27 3 2 4.27zM7.53 9.8l1.55 1.55c-.05.21-.08.43-.08.65 0 1.66 1.34 3 3 3 .22 0 .44-.03.65-.08l1.55 1.55c-.67.33-1.41.53-2.2.53-2.76 0-5-2.24-5-5 0-.79.2-1.53.53-2.2zm4.31-.78l3.15 3.15.02-.16c0-1.66-1.34-3-3-3l-.17.01z"/></svg>',
     codeTag: '<svg viewBox="0 0 24 24"><path d="M9.4 16.6L4.8 12l4.6-4.6L8 6l-6 6 6 6 1.4-1.4zm5.2 0l4.6-4.6-4.6-4.6L16 6l6 6-6 6-1.4-1.4z"/></svg>',
+    image: '<svg viewBox="0 0 24 24"><path d="M19 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2Zm0 16H5V5h14v14ZM8.5 11a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3ZM6 17h12l-4-5-2.5 3-1.5-2-4 4Z"/></svg>',
     table: '<svg viewBox="0 0 24 24"><path d="M20 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h15c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 2v3H5V5h15zm-5 14h-5v-9h5v9zM5 10h3v9H5v-9zm12 9v-9h3v9h-3z"/></svg>',
     addBox: '<svg viewBox="0 0 24 24"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-2 10h-4v4h-2v-4H7v-2h4V7h2v4h4v2z"/></svg>',
     enter: '<svg viewBox="0 0 24 24"><path d="M19 7v4H5.83l3.58-3.59L8 6l-6 6 6 6 1.41-1.41L5.83 13H21V7h-2z"/></svg>',
@@ -524,6 +525,86 @@
     );
   }
 
+  function buildImagePopover(pop) {
+    const edit = sendBridgeCommand('getImageEdit').imageEdit;
+    const header = document.createElement('div');
+    header.className = 'veb-popover-header';
+    header.textContent = '이미지 편집';
+    pop.appendChild(header);
+
+    if (!edit) {
+      const help = document.createElement('p');
+      help.className = 'veb-image-help';
+      help.textContent = '이미지 줄에 커서를 두거나, 나란히 배치할 이미지 줄을 최대 4개까지 선택하세요.';
+      pop.appendChild(help);
+      return;
+    }
+
+    pop.classList.add('veb-image-popover');
+    const form = document.createElement('form');
+    form.className = 'veb-image-form';
+    const layout = document.createElement('select');
+    layout.className = 'veb-text-input';
+    layout.add(new Option('세로로 쌓기', 'stack'));
+    layout.add(new Option('나란히 배치', 'row'));
+    layout.value = edit.layout;
+
+    function addField(container, text, input) {
+      const label = document.createElement('label');
+      label.append(text, input);
+      container.appendChild(label);
+    }
+
+    if (edit.images.length > 1) addField(form, '배치', layout);
+    const fields = edit.images.map((image, index) => {
+      const group = document.createElement('fieldset');
+      const legend = document.createElement('legend');
+      legend.textContent = '이미지 ' + (index + 1);
+      group.appendChild(legend);
+      const width = document.createElement('input');
+      width.type = 'number';
+      width.min = '1';
+      width.max = '4096';
+      width.placeholder = '자동';
+      const alt = document.createElement('input');
+      const caption = document.createElement('input');
+      for (const [name, input, label] of [
+        ['width', width, '너비 (px)'], ['alt', alt, '대체 텍스트'], ['caption', caption, '이미지 설명'],
+      ]) {
+        input.className = 'veb-text-input';
+        input.value = image[name];
+        addField(group, label, input);
+      }
+      form.appendChild(group);
+      return { width, alt, caption };
+    });
+
+    const submit = document.createElement('button');
+    submit.className = 'veb-btn veb-btn-primary';
+    submit.type = 'submit';
+    submit.textContent = '적용';
+    const error = document.createElement('p');
+    error.className = 'veb-image-help';
+    error.setAttribute('role', 'status');
+    error.hidden = true;
+    form.append(error, submit);
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const images = fields.map(({ width, alt, caption }) => ({
+        width: width.value ? String(width.valueAsNumber) : '',
+        alt: alt.value,
+        caption: caption.value,
+      }));
+      if (!sendBridgeCommand('applyImageEdit', { layout: layout.value, images }).ok) {
+        error.textContent = '이미지를 다시 선택한 뒤 시도하세요.';
+        error.hidden = false;
+        return;
+      }
+      closePopover();
+    });
+    pop.appendChild(form);
+  }
+
   function buildTablePopover(pop) {
     let selRows = 3;
     let selCols = 3;
@@ -801,6 +882,19 @@
       openPopover(btnHighlight, buildHighlightPopover);
     });
 
+    const btnImage = document.createElement('button');
+    btnImage.type = 'button';
+    btnImage.className = 'veb-tool-btn';
+    btnImage.dataset.vebTooltip = '이미지 편집';
+    btnImage.setAttribute('aria-label', '이미지 편집');
+    btnImage.innerHTML = SVG_ICONS.image;
+    btnImage.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      hideFloatingBar();
+      openPopover(btnImage, buildImagePopover);
+    });
+
     // 4. Table Generator Button
     const btnTable = document.createElement('button');
     btnTable.type = 'button';
@@ -842,6 +936,7 @@
     group.appendChild(btnUnderline);
     group.appendChild(btnTextColor);
     group.appendChild(btnHighlight);
+    group.appendChild(btnImage);
     group.appendChild(btnTable);
     group.appendChild(btnSnippets);
     group.appendChild(sepToggle);
