@@ -942,6 +942,20 @@
       openPopover(btnImage, buildImagePopover);
     });
 
+    const imageSource = document.createElement('a');
+    imageSource.id = 'veb-image-source-link';
+    imageSource.className = 'veb-tool-btn veb-image-source-link';
+    imageSource.textContent = '![]()';
+    imageSource.target = '_blank';
+    imageSource.rel = 'noopener noreferrer';
+    imageSource.setAttribute('role', 'link');
+    imageSource.setAttribute('aria-label', '원본 이미지 열기 (새 탭)');
+    imageSource.setAttribute('aria-disabled', 'true');
+    imageSource.dataset.vebTooltip = '본문에서 사진을 선택하세요';
+    const imageTools = document.createElement('div');
+    imageTools.className = 'veb-image-tools';
+    imageTools.append(btnImage, imageSource);
+
     // 4. Table Generator Button
     const btnTable = document.createElement('button');
     btnTable.type = 'button';
@@ -983,7 +997,7 @@
     group.appendChild(btnUnderline);
     group.appendChild(btnTextColor);
     group.appendChild(btnHighlight);
-    group.appendChild(btnImage);
+    group.appendChild(imageTools);
     group.appendChild(btnTable);
     group.appendChild(btnSnippets);
     group.appendChild(sepToggle);
@@ -1058,6 +1072,17 @@
   }
 
   function refreshStatusUI() {
+    const imageSource = document.getElementById('veb-image-source-link');
+    if (imageSource) {
+      const source = latestEditorState.imageSource;
+      const href = typeof source === 'string' && /^https?:\/\/[^\s]+$/i.test(source) ? source : null;
+      if (imageSource.getAttribute('href') !== href) {
+        if (href) imageSource.setAttribute('href', href);
+        else imageSource.removeAttribute('href');
+        imageSource.setAttribute('aria-disabled', String(!href));
+        imageSource.dataset.vebTooltip = href ? '원본 이미지 열기' : '본문에서 사진을 선택하세요';
+      }
+    }
     if (!statusBarEl) return;
     const stats = latestEditorState.stats || {
       charCount: 0,

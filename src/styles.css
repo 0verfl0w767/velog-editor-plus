@@ -88,6 +88,33 @@
   display: block;
 }
 
+.veb-image-tools {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+}
+
+.veb-image-tools .veb-image-source-link {
+  width: 2rem;
+  font: 600 0.75rem/1 ui-monospace, Consolas, monospace;
+  letter-spacing: -0.05em;
+  text-decoration: none;
+}
+
+.veb-image-tools .veb-image-source-link[href] {
+  color: var(--veb-primary);
+}
+
+.veb-image-source-link[aria-disabled="true"] {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.veb-image-source-link:focus-visible {
+  outline: 2px solid var(--veb-primary);
+  outline-offset: -3px;
+}
+
 /* Small corner arrow for buttons with popover */
 .veb-btn-caret {
   position: absolute;
@@ -720,8 +747,7 @@
   border-color: var(--veb-primary);
 }
 
-.veb-cm-image-edit:focus-visible,
-.veb-cm-image-info > a:focus-visible {
+.veb-cm-image-edit:focus-visible {
   outline: 2px solid var(--veb-primary);
   outline-offset: 2px;
 }
@@ -745,23 +771,10 @@
   white-space: normal;
 }
 
-.veb-cm-image-info {
-  display: grid;
-  gap: 3px;
+.veb-cm-image-label {
   min-width: 0;
   max-width: 18ch;
-}
-
-.veb-cm-image-label {
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.veb-cm-image-info > a {
-  justify-self: start;
-  color: var(--veb-primary);
-  text-decoration: underline;
-  text-underline-offset: 2px;
   white-space: nowrap;
 }

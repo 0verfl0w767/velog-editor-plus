@@ -12,6 +12,8 @@
   let activeMarkers = [];
   let activeFormatPairs = [];
   let activeImageMarkers = [];
+  let imageLineDoc = null;
+  let imageLines = new Map();
   let imageEditSession = null;
 
   const styledSpanPattern = /^<span\s+style="([^"]*)"\s*>$/i;
@@ -202,21 +204,13 @@
     missing.hidden = true;
     button.append(thumbnail, missing);
 
-    const info = document.createElement('span');
-    info.className = 'veb-cm-image-info';
+    widget.appendChild(button);
     if (label) {
       const description = document.createElement('span');
       description.className = 'veb-cm-image-label';
       description.textContent = label;
-      info.appendChild(description);
+      widget.appendChild(description);
     }
-    const original = document.createElement('a');
-    original.href = image.originalSrc || image.src;
-    original.target = '_blank';
-    original.rel = 'noopener noreferrer';
-    original.textContent = '원본 링크 ↗';
-    info.appendChild(original);
-    widget.append(button, info);
 
     const marker = doc.markText(from, to, { replacedWith: widget, inclusiveLeft: false, inclusiveRight: false });
     activeImageMarkers.push({ doc, marker, source });
@@ -380,24 +374,23 @@
 
     cm.operation(() => {
       clearInlineMarkers();
-      const pictures = new Map();
-      if (!cleanModeEnabled) {
-        syncImageMarkers(doc, pictures);
-        return;
+      imageLineDoc = doc;
+      imageLines = new Map();
+      const tagsByLine = cleanModeEnabled || imageLineStart.test(doc.getValue()) ? scanInlineTags(doc) : null;
+      if (tagsByLine) {
+        const protectedImages = getImageProtectedRanges(tagsByLine);
+        for (let line = doc.firstLine(); line <= doc.lastLine(); line++) {
+          const picture = readImageLine(doc, line, protectedImages);
+          if (picture) imageLines.set(line, picture);
+        }
       }
-
-      const tagsByLine = scanInlineTags(doc);
-      const protectedImages = getImageProtectedRanges(tagsByLine);
-      for (let line = doc.firstLine(); line <= doc.lastLine(); line++) {
-        const picture = readImageLine(doc, line, protectedImages);
-        if (picture) pictures.set(line, picture);
-      }
-      syncImageMarkers(doc, pictures);
+      syncImageMarkers(doc, cleanModeEnabled ? imageLines : new Map());
+      if (!cleanModeEnabled) return;
 
       const styles = [];
       const openingMarkers = new Map();
       for (let line = doc.firstLine(); line <= doc.lastLine(); line++) {
-        if (pictures.has(line)) continue;
+        if (imageLines.has(line)) continue;
         let start = 0;
         for (const tag of tagsByLine.get(line) || []) {
           const isBreak = tag.name === 'br';
@@ -453,6 +446,7 @@
     const selStart = doc.getCursor('start');
     const selEnd = doc.getCursor('end');
     const currentLine = doc.getLine(cursor.line) || '';
+    const picture = currentImageLine(doc, selStart, selEnd);
 
     let coords = null;
     if (selection && selection.length > 0) {
@@ -484,6 +478,7 @@
       selEnd,
       currentLine,
       lineCount: doc.lineCount(),
+      imageSource: picture?.image.originalSrc || picture?.image.src || '',
       coords,
     };
 
@@ -723,6 +718,7 @@
   }
 
   const imageLayoutClass = 'veb-image-layout';
+  const imageLineStart = /^(?:!\[|<img(?=[ \t/])|<div class="veb-image-layout)/im;
   const markdownImage = /^!\[((?:\\.|[^\[\]\\]|\[[^\[\]\\]*\])*)\]\([ \t]*(?:<([^<>\r\n]+)>|((?:\\.|[^()\s\\]|\((?:\\.|[^()\s\\])*\))+))(?:[ \t]+(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'|\(((?:\\.|[^)\\])*)\)))?[ \t]*\)$/;
   const htmlImage = /^<img(?=[ \t/])(?:[ \t]+[a-z][\w:-]*[ \t]*=[ \t]*(?:"[^"]*"|'[^']*'|[^ \t"'=<>]+))*[ \t]*\/?>$/i;
 
@@ -849,7 +845,7 @@
 
   function readImageLine(doc, line, protectedRanges) {
     const source = doc.getLine(line);
-    if (!source || !/^(?:!\[|<img(?=[ \t/])|<div class="veb-image-layout)/i.test(source)) return null;
+    if (!source || !imageLineStart.test(source)) return null;
     const from = { line, ch: 0 };
     const to = { line, ch: source.length };
     if (protectedRanges.some(tag =>
@@ -862,19 +858,22 @@
     return image ? { from, to, source, image, existing: Boolean(existing) } : null;
   }
 
+  function currentImageLine(doc, start, end) {
+    if (doc !== imageLineDoc || !imageLines.size || doc.listSelections().length !== 1) return null;
+    if (end.line !== start.line && !(end.line === start.line + 1 && end.ch === 0)) return null;
+    return imageLines.get(start.line) || (imageLines.size === 1 ? imageLines.values().next().value : null);
+  }
+
   function findImageEdit(cm, line) {
     imageEditSession = null;
     const doc = cm.getDoc();
-    if (line === undefined) {
-      if (doc.listSelections().length !== 1) return null;
-      const start = doc.getCursor('start');
-      const end = doc.getCursor('end');
-      line = start.line;
-      if (end.line !== line && !(end.line === line + 1 && end.ch === 0)) return null;
-    }
-    if (!Number.isInteger(line) || line < doc.firstLine() || line > doc.lastLine()) return null;
-    const picture = readImageLine(doc, line, getImageProtectedRanges(scanInlineTags(doc)));
+    if (doc !== imageLineDoc) refreshCleanViewMarkers(cm);
+    const explicit = line !== undefined;
+    const picture = explicit
+      ? imageLines.get(line)
+      : currentImageLine(doc, doc.getCursor('start'), doc.getCursor('end'));
     if (!picture) return null;
+    if (explicit) doc.setCursor(picture.to, null, { scroll: false });
     imageEditSession = { cm, doc, ...picture };
     return { caption: picture.image.caption, ratio: picture.image.ratio };
   }
