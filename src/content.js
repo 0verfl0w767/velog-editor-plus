@@ -197,6 +197,7 @@
   };
 
   let activePopover = null;
+  let activePopoverAnchor = null;
   let floatingBarEl = null;
   let statusBarEl = null;
 
@@ -264,17 +265,17 @@
       activePopover.parentNode.removeChild(activePopover);
     }
     activePopover = null;
-    document
-      .querySelectorAll('.veb-tool-btn.veb-active')
-      .forEach((btn) => btn.classList.remove('veb-active'));
+    activePopoverAnchor?.classList.remove('veb-active');
+    activePopoverAnchor = null;
   }
 
   function openPopover(anchorEl, buildContentFn) {
-    const wasActive = anchorEl.classList.contains('veb-active');
+    const wasActive = activePopoverAnchor === anchorEl;
     closePopover();
     if (wasActive) return;
 
     anchorEl.classList.add('veb-active');
+    activePopoverAnchor = anchorEl;
     const pop = document.createElement('div');
     pop.className = 'veb-popover';
     buildContentFn(pop);
@@ -531,8 +532,8 @@
     );
   }
 
-  function buildImagePopover(pop) {
-    const image = sendBridgeCommand('getImageEdit').imageEdit;
+  function buildImagePopover(pop, line) {
+    const image = sendBridgeCommand('getImageEdit', { line }).imageEdit;
     pop.classList.add('veb-image-popover');
     const header = document.createElement('div');
     header.className = 'veb-popover-header';
@@ -542,7 +543,7 @@
     if (!image) {
       const help = document.createElement('p');
       help.className = 'veb-image-help';
-      help.textContent = '사진 한 장이 있는 줄에 커서를 두고 이미지 편집을 열어주세요.';
+      help.textContent = '본문의 사진 편집 버튼을 누르거나 사진이 있는 줄에 커서를 두세요.';
       pop.appendChild(help);
       return;
     }
@@ -555,22 +556,12 @@
       form.appendChild(label);
       return label;
     }
-    function makeInput(type, value = '') {
+    function makeInput(value) {
       const input = document.createElement('input');
-      input.type = type;
       input.value = value;
-      if (type === 'text' || type === 'number') input.className = 'veb-text-input';
+      input.className = 'veb-text-input';
       return input;
     }
-
-    const width = makeInput('number', image.width === '100%' ? '' : image.width);
-    width.min = '1';
-    width.max = '4096';
-    width.placeholder = '자동';
-    const fullWidth = makeInput('checkbox');
-    fullWidth.checked = image.width === '100%';
-    addField('너비 (px)', width);
-    addField('본문 너비로 채우기', fullWidth);
 
     const ratios = ['', '1:1', '1:2', '2:1', '4:3', '16:9', '2:3', '9:16', 'custom'];
     const initialRatio = image.ratio || '';
@@ -588,6 +579,7 @@
       button.textContent = value === '' ? '원본' : value === 'custom' ? '직접 입력' : value;
       button.addEventListener('click', () => {
         selectedRatio = value;
+        status.hidden = true;
         updateForm();
         if (value === 'custom') customRatio.focus();
       });
@@ -597,31 +589,15 @@
     ratioGroup.append(legend, options);
     form.appendChild(ratioGroup);
 
-    const customRatio = makeInput('text', selectedRatio === 'custom' ? initialRatio : '');
+    const customRatio = makeInput(selectedRatio === 'custom' ? initialRatio : '');
     customRatio.placeholder = '예: 3:2';
     customRatio.pattern = '[1-9][0-9]{0,2}:[1-9][0-9]{0,2}';
     customRatio.required = true;
     const customField = addField('가로:세로', customRatio);
-    const fit = document.createElement('select');
-    fit.className = 'veb-text-input';
-    fit.add(new Option('영역 가득 채우기', 'cover'));
-    fit.add(new Option('사진 전체 보이기', 'contain'));
-    fit.value = image.fit || 'cover';
-    const fitField = addField('맞춤 방식', fit);
-    const caption = makeInput('text', image.caption);
-    caption.placeholder = '사진 아래에 표시할 문구';
+    const caption = makeInput(image.caption);
+    caption.placeholder = '사진 아래에 표시할 설명';
     addField('사진 설명', caption);
-    const alt = makeInput('text', image.alt);
-    addField('대체 텍스트', alt);
 
-    const preview = document.createElement('div');
-    preview.className = 'veb-image-preview';
-    const previewImage = document.createElement('img');
-    previewImage.alt = '사진 편집 미리보기';
-    previewImage.src = image.originalSrc || image.src;
-    const previewCaption = document.createElement('p');
-    previewCaption.className = 'veb-image-caption';
-    preview.append(previewImage, previewCaption);
     const status = document.createElement('p');
     status.className = 'veb-image-help';
     status.setAttribute('role', 'status');
@@ -630,7 +606,7 @@
     submit.type = 'submit';
     submit.className = 'veb-btn veb-btn-primary veb-image-apply';
     submit.textContent = '적용';
-    form.append(preview, status, submit);
+    form.append(status, submit);
     pop.appendChild(form);
 
     function enteredRatio() {
@@ -638,29 +614,14 @@
     }
 
     function updateForm() {
-      width.disabled = fullWidth.checked;
       buttons.forEach((button, index) =>
         button.setAttribute('aria-pressed', String(ratios[index] === selectedRatio))
       );
       customField.hidden = customRatio.disabled = selectedRatio !== 'custom';
-      fitField.hidden = selectedRatio === '';
-      const ratio = enteredRatio();
-      const [x, y] = ratio.split(':').map(Number);
-      const aspect = x / y;
-      const valid = aspect >= 0.1 && aspect <= 10;
-      previewImage.style.width = valid ? Math.min(240, Math.round(112 * aspect)) + 'px' : '';
-      previewImage.style.aspectRatio = valid ? ratio.replace(':', ' / ') : '';
-      previewImage.style.objectFit = valid ? fit.value : 'contain';
-      previewCaption.textContent = caption.value;
-      previewCaption.hidden = !caption.value;
-      const anchor = document.querySelector('#veb-toolbar-group [aria-label="이미지 편집"].veb-active');
-      if (pop.isConnected && anchor) positionPopover(anchor, pop);
+      if (pop.isConnected && activePopoverAnchor) positionPopover(activePopoverAnchor, pop);
     }
 
-    form.addEventListener('input', () => {
-      status.hidden = true;
-      updateForm();
-    });
+    form.addEventListener('input', () => { status.hidden = true; });
     updateForm();
     form.addEventListener('submit', event => {
       event.preventDefault();
@@ -670,19 +631,26 @@
       if (ratio && !(aspect >= 0.1 && aspect <= 10)) {
         status.textContent = '가로:세로 비율을 1:10에서 10:1 사이로 입력해 주세요.';
         status.hidden = false;
+        positionPopover(activePopoverAnchor, pop);
         return;
       }
-      const response = sendBridgeCommand('applyImageEdit', {
-        width: fullWidth.checked ? '100%' : (width.value ? String(width.valueAsNumber) : ''),
-        ratio, fit: fit.value, alt: alt.value, caption: caption.value,
-      });
+      const response = sendBridgeCommand('applyImageEdit', { ratio, caption: caption.value });
       if (response.ok) closePopover();
       else {
         status.textContent = '사진이 있는 줄을 다시 선택해 주세요.';
         status.hidden = false;
+        positionPopover(activePopoverAnchor, pop);
       }
     });
   }
+
+  document.addEventListener('veb:edit-image', event => {
+    const button = event.target.closest?.('.CodeMirror .veb-cm-image-chip');
+    if (!button) return;
+    hideFloatingBar();
+    openPopover(button, pop => buildImagePopover(pop, event.detail));
+    activePopover?.querySelector('.veb-image-ratio-button[aria-pressed="true"]')?.focus();
+  });
 
   function buildTablePopover(pop) {
     let selRows = 3;
@@ -1239,7 +1207,9 @@
       if (!document.getElementById('veb-toolbar-group')) return;
 
       if (e.key === 'Escape' && activePopover) {
+        const anchor = activePopoverAnchor;
         closePopover();
+        if (anchor?.matches('.veb-cm-image-chip') && anchor.isConnected) anchor.focus();
         return;
       }
 
@@ -1301,13 +1271,14 @@
     if (
       activePopover &&
       !activePopover.contains(e.target) &&
-      !e.target.closest('.veb-tool-btn')
+      !e.target.closest('.veb-tool-btn, .veb-cm-image-chip')
     ) {
       closePopover();
     }
   });
 
   function checkAndMount() {
+    if (activePopoverAnchor && !activePopoverAnchor.isConnected) closePopover();
     const toolbar = document.getElementById('toolbar');
     const cm = document.querySelector('.CodeMirror');
     if (toolbar && cm) {

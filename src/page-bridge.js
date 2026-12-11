@@ -173,6 +173,29 @@
     return chip;
   }
 
+  function markImageLine(doc, { from, to, image }) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'veb-cm-image-chip';
+    button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2Zm0 2v9l-3-3-4 4-2-2-5 5V5h14Zm-9 5a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z"/></svg><span></span>';
+    const label = image.caption || image.alt;
+    button.lastElementChild.textContent = label || '사진 편집';
+    if (label) {
+      const editLabel = document.createElement('span');
+      editLabel.className = 'veb-cm-image-edit-label';
+      editLabel.textContent = '편집';
+      button.appendChild(editLabel);
+    }
+    button.setAttribute('aria-label', label ? '사진 편집 · ' + label : '사진 편집');
+    button.title = '사진 편집';
+    const marker = doc.markText(from, to, { replacedWith: button, inclusiveLeft: false, inclusiveRight: false });
+    activeMarkers.push(marker);
+    button.addEventListener('click', () => {
+      const range = marker.find();
+      if (range) button.dispatchEvent(new CustomEvent('veb:edit-image', { bubbles: true, detail: range.from.line }));
+    });
+  }
+
   function scanInlineTags(doc) {
     const lines = new Map();
     const openTags = [];
@@ -306,9 +329,15 @@
       if (!cleanModeEnabled) return;
 
       const tagsByLine = scanInlineTags(doc);
+      const protectedImages = getImageProtectedRanges(tagsByLine);
       const styles = [];
       const openingMarkers = new Map();
       for (let line = doc.firstLine(); line <= doc.lastLine(); line++) {
+        const picture = readImageLine(doc, line, protectedImages);
+        if (picture) {
+          markImageLine(doc, picture);
+          continue;
+        }
         let start = 0;
         for (const tag of tagsByLine.get(line) || []) {
           const isBreak = tag.name === 'br';
@@ -752,47 +781,53 @@
     return width / height >= 0.1 && width / height <= 10;
   }
 
-  function findImageEdit(cm) {
-    imageEditSession = null;
-    const doc = cm.getDoc();
-    if (doc.listSelections().length !== 1) return null;
-    const start = doc.getCursor('start');
-    const end = doc.getCursor('end');
-    const line = start.line;
-    if (end.line !== line && !(end.line === line + 1 && end.ch === 0)) return null;
+  function getImageProtectedRanges(tagsByLine) {
+    return Array.from(tagsByLine.values()).flat().filter(tag =>
+      tag.literal && !tag.paragraphBreak && tag.from.line < tag.to.line
+    );
+  }
+
+  function readImageLine(doc, line, protectedRanges) {
+    const source = doc.getLine(line);
+    if (!source || !/^(?:!\[|<img(?=[ \t/])|<div class="veb-image-layout)/i.test(source)) return null;
     const from = { line, ch: 0 };
-    const to = { line, ch: doc.getLine(line).length };
-    const source = doc.getRange(from, to);
-    if (!source || /^[ \t]/.test(source)) return null;
-    const existing = readEditedImage(source.trim());
-    const image = existing || readStandaloneImage(source.trim());
-    if (!image) return null;
-    const protectedRange = Array.from(scanInlineTags(doc).values()).flat().some(tag =>
-      tag.literal && !tag.paragraphBreak && tag.from.line < tag.to.line &&
+    const to = { line, ch: source.length };
+    if (protectedRanges.some(tag =>
       tag.from.line <= line && tag.to.line >= line &&
       (tag.from.line < line || tag.from.ch < to.ch) &&
       (tag.to.line > line || tag.to.ch > from.ch)
-    );
-    if (protectedRange) return null;
-    imageEditSession = { cm, doc, from, to, source, image, existing: Boolean(existing) };
-    return image;
+    )) return null;
+    const existing = readEditedImage(source.trim());
+    const image = existing || readStandaloneImage(source.trim());
+    return image ? { from, to, source, image, existing: Boolean(existing) } : null;
+  }
+
+  function findImageEdit(cm, line) {
+    imageEditSession = null;
+    const doc = cm.getDoc();
+    if (line === undefined) {
+      if (doc.listSelections().length !== 1) return null;
+      const start = doc.getCursor('start');
+      const end = doc.getCursor('end');
+      line = start.line;
+      if (end.line !== line && !(end.line === line + 1 && end.ch === 0)) return null;
+    }
+    if (!Number.isInteger(line) || line < doc.firstLine() || line > doc.lastLine()) return null;
+    const picture = readImageLine(doc, line, getImageProtectedRanges(scanInlineTags(doc)));
+    if (!picture) return null;
+    imageEditSession = { cm, doc, ...picture };
+    return { caption: picture.image.caption, ratio: picture.image.ratio };
   }
 
   function getImageChanges(cm, params) {
     const session = imageEditSession;
     if (!session || session.cm !== cm || session.doc !== cm.getDoc()) return null;
     const { doc, from, to, source, image } = session;
-    const { width, alt, caption, ratio, fit } = params;
-    if (doc.getRange(from, to) !== source || ![width, alt, caption].every(value => typeof value === 'string') ||
-        (width !== '100%' && !validImageDimension(width)) || /[\r\n]/.test(alt + caption) ||
-        (ratio !== '' && !validImageRatio(ratio)) || !['cover', 'contain'].includes(fit)) return null;
-    return {
-      session,
-      edited: {
-        ...image, src: image.originalSrc || image.src, width, alt, caption, ratio, fit,
-        height: !ratio && width === image.width ? image.height : '',
-      },
-    };
+    const { caption, ratio } = params;
+    if (doc.getRange(from, to) !== source || typeof caption !== 'string' || /[\r\n]/.test(caption) ||
+        (ratio !== '' && !validImageRatio(ratio))) return null;
+    const edited = { ...image, src: image.originalSrc || image.src, caption, ratio, fit: image.fit || 'cover' };
+    return { session, edited };
   }
 
   function replaceEditedImage(doc, { from, to }, image) {
@@ -807,8 +842,7 @@
     const change = getImageChanges(cm, params);
     if (!change) return false;
     const { edited, session } = change;
-    const unchanged = !session.existing &&
-      !edited.ratio && ['width', 'alt', 'caption'].every(name => edited[name] === session.image[name]);
+    const unchanged = !session.existing && !edited.ratio && edited.caption === session.image.caption;
     if (!unchanged && renderEditedImage(edited) !== session.source) {
       cm.operation(() => replaceEditedImage(session.doc, session, edited));
     }
@@ -863,7 +897,7 @@
           break;
 
         case 'getImageEdit':
-          response = { ok: true, ready: true, imageEdit: findImageEdit(cm) };
+          response = { ok: true, ready: true, imageEdit: findImageEdit(cm, params.line) };
           break;
 
         case 'applyImageEdit':
