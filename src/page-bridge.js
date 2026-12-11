@@ -865,13 +865,6 @@
   function findImageEdit(cm, line) {
     imageEditSession = null;
     const doc = cm.getDoc();
-    if (line === undefined) {
-      if (doc.listSelections().length !== 1) return null;
-      const start = doc.getCursor('start');
-      const end = doc.getCursor('end');
-      line = start.line;
-      if (end.line !== line && !(end.line === line + 1 && end.ch === 0)) return null;
-    }
     if (!Number.isInteger(line) || line < doc.firstLine() || line > doc.lastLine()) return null;
     const picture = readImageLine(doc, line, getImageProtectedRanges(scanInlineTags(doc)));
     if (!picture) return null;
