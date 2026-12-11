@@ -192,7 +192,7 @@
     thumbnail.draggable = false;
     if (image.ratio) {
       const [width, height] = image.ratio.split(':').map(Number);
-      thumbnail.style.width = Math.round(120 * width / height) + 'px';
+      thumbnail.style.width = `calc(var(--veb-cm-image-max-height) * ${width / height})`;
       thumbnail.style.aspectRatio = width + ' / ' + height;
       thumbnail.style.objectFit = image.fit;
     }

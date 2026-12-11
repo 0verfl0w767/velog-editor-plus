@@ -700,10 +700,11 @@
 }
 
 .veb-cm-image {
+  --veb-cm-image-max-height: 200px;
   display: inline-grid;
   justify-items: center;
   gap: 4px;
-  max-width: min(100%, 80vw);
+  max-width: min(100%, 320px, 80vw);
   padding: 3px 0;
   color: var(--veb-text-sub);
   font: 0.75rem/1.5 Pretendard, system-ui, sans-serif;
@@ -713,10 +714,11 @@
 .veb-cm-image-edit {
   position: relative;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   place-items: center;
   min-width: 34px;
   min-height: 34px;
-  max-width: min(192px, 42vw);
+  max-width: 100%;
   padding: 0;
   border: 1px solid var(--veb-border);
   border-radius: 7px;
@@ -738,8 +740,8 @@
 
 .veb-cm-image-edit img {
   display: block;
-  max-width: min(190px, calc(42vw - 2px));
-  max-height: 120px;
+  max-width: 100%;
+  max-height: var(--veb-cm-image-max-height);
   height: auto;
   border-radius: inherit;
   object-fit: contain;
