@@ -171,12 +171,67 @@
     return chip;
   }
 
-  function nextFence(text, fence) {
-    const delimiter = /^\s*(`{3,}|~{3,})(.*)$/.exec(text);
-    if (!delimiter) return fence;
-    const [, marker, rest] = delimiter;
-    if (fence) return marker.startsWith(fence) && !rest.trim() ? '' : fence;
-    return marker[0] === '~' || !rest.includes('`') ? marker : '';
+  // Follow list indentation and quote markers before interpreting block syntax.
+  // Leaving a container also ends its fenced code or HTML comment.
+  function* markdownLines(doc, firstLine = doc.firstLine(), lastLine = doc.lastLine()) {
+    const containers = []; // Zero for a quote, indentation width for a list item.
+    let fence = '';
+    let comment = false;
+    for (let line = doc.firstLine(); line <= lastLine; line++) {
+      const text = doc.getLine(line);
+      let offset = 0;
+      let depth = 0;
+      for (const width of containers) {
+        const rest = text.slice(offset);
+        if (width === 0) {
+          const quote = /^ {0,3}>[ \t]?/.exec(rest);
+          if (!quote) break;
+          offset += quote[0].length;
+        } else if (rest.startsWith(' '.repeat(width))) {
+          offset += width;
+        } else if (rest.startsWith('\t')) {
+          offset++;
+        } else if (rest.trim()) {
+          break;
+        }
+        depth++;
+      }
+      if (depth !== containers.length) {
+        containers.length = depth;
+        fence = '';
+        comment = false;
+      }
+
+      let listItem = false;
+      if (!fence && !comment) {
+        while (offset < text.length) {
+          const marker = /^ {0,3}(?:>[ \t]?|(?:[-+*]|\d{1,9}[.)])(?:[ \t]{1,4}(?![ \t])|[ \t]|$))/.exec(text.slice(offset));
+          if (!marker) break;
+          listItem = !marker[0].includes('>');
+          containers.push(listItem ? marker[0].length : 0);
+          offset += marker[0].length;
+        }
+      }
+
+      const content = text.slice(offset);
+      let literal = true;
+      if (fence) {
+        const delimiter = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(content);
+        if (delimiter?.[1].startsWith(fence)) fence = '';
+      } else if (comment) {
+        comment = !content.includes('-->');
+      } else if (/^ {0,3}<!--/.test(content)) {
+        comment = !content.includes('-->', content.indexOf('<!--') + 4);
+      } else {
+        const opener = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(content);
+        if (opener && (opener[1][0] === '~' || !opener[2].includes('`'))) {
+          fence = opener[1];
+        } else {
+          literal = /^(?: {4}|\t)\s*\S/.test(content);
+        }
+      }
+      if (line >= firstLine) yield { line, text, offset, literal, listItem };
+    }
   }
 
   function scanInlineTags(doc) {
@@ -185,8 +240,7 @@
     const firstLine = doc.firstLine();
     const lastLine = doc.lastLine();
     let blockStart = firstLine;
-    let fence = '';
-    let fenceStart = firstLine;
+    let literalStart = null;
 
     function addTag(tag) {
       const line = tag.from.line;
@@ -268,26 +322,27 @@
       }
     }
 
-    for (let line = firstLine; line <= lastLine; line++) {
-      const text = doc.getLine(line);
-      const previousFence = fence;
-      fence = nextFence(text, fence);
-      if (previousFence || fence) {
-        if (!previousFence) {
+    for (const { line, text, literal } of markdownLines(doc)) {
+      if (literal) {
+        if (literalStart === null) {
           scanBlock(line - 1);
           openTags.length = 0;
-          fenceStart = line;
-        } else if (!fence) {
-          excludeBlock(fenceStart, line);
+          literalStart = line;
         }
         blockStart = line + 1;
-      } else if (!text.trim()) {
+        continue;
+      }
+      if (literalStart !== null) {
+        excludeBlock(literalStart, line - 1);
+        literalStart = null;
+      }
+      if (!text.trim()) {
         scanBlock(line - 1);
         excludeBlock(line, line, true);
         blockStart = line + 1;
       }
     }
-    if (fence) excludeBlock(fenceStart, lastLine);
+    if (literalStart !== null) excludeBlock(literalStart, lastLine);
     else scanBlock(lastLine);
     return lines;
   }
@@ -675,33 +730,54 @@
     cm.focus();
   }
 
+  function headingBounds(text, offset) {
+    const content = text.slice(offset);
+    const [, indent, hashes, space] = /^( {0,3})(?:(#{1,6})([ \t]+|$))?/.exec(content);
+    const start = offset + indent.length;
+    if (!hashes) return { start, end: start, level: 0, closing: text.length };
+    const end = start + hashes.length + space.length;
+    // A closing hash sequence requires whitespace. C# and escaped hashes are text.
+    const suffix = /[ \t]+#+[ \t]*$/.exec(content);
+    const closing = suffix ? Math.max(end, offset + suffix.index) : text.length;
+    return { start, end, level: hashes.length, closing };
+  }
+
   function toggleHeading(cm, level) {
     if (![2, 3, 4].includes(level)) return;
     const doc = cm.getDoc();
     const line = doc.getCursor().line;
-    let fence = '';
-    for (let i = doc.firstLine(); i < line; i++) {
-      fence = nextFence(doc.getLine(i), fence);
-    }
-    // A heading on either delimiter would change where the code block ends.
-    if (fence || nextFence(doc.getLine(line), fence)) return;
-    const match = /^( {0,3})(?:(#{1,6})(?:[ \t]+|$))?/.exec(doc.getLine(line));
-    const prefix = match[2]?.length === level ? '' : '#'.repeat(level) + ' ';
-    doc.replaceRange(prefix, { line, ch: match[1].length }, { line, ch: match[0].length });
+    const [block] = markdownLines(doc, line, line);
+    if (block.literal) return;
+    const heading = headingBounds(block.text, block.offset);
+    const remove = heading.level === level;
+    const prefix = remove ? '' : '#'.repeat(level) + ' ';
+    cm.operation(() => {
+      if (remove && heading.closing < block.text.length) {
+        doc.replaceRange('', { line, ch: heading.closing }, { line, ch: block.text.length });
+      }
+      doc.replaceRange(prefix, { line, ch: heading.start }, { line, ch: heading.end });
+    });
   }
 
   // Locate the URL separately so editing it preserves the label and optional title.
-  function findLinkDestination(text, start, end) {
+  function* inlineLinks(text) {
     const brackets = [];
     for (let i = 0; i < text.length; i++) {
       if (text[i] === '\\') {
         i++;
         continue;
       }
+      if (text[i] === '`') {
+        const ticks = /^`+/.exec(text.slice(i))[0];
+        const closer = new RegExp('(?<!`)' + ticks + '(?!`)', 'g');
+        closer.lastIndex = i + ticks.length;
+        i = closer.test(text) ? closer.lastIndex - 1 : i + ticks.length - 1;
+        continue;
+      }
       if (text[i] === '[') brackets.push(i);
       if (text[i] !== ']' || !brackets.length) continue;
       const opening = brackets.pop();
-      if (text[i + 1] !== '(' || opening > start || text[opening - 1] === '!') continue;
+      if (text[i + 1] !== '(' || text[opening - 1] === '!') continue;
 
       let pos = i + 2;
       while (/[ \t]/.test(text.charAt(pos)) && pos < text.length) pos++;
@@ -722,10 +798,12 @@
       const to = pos;
       if (angle && text[pos++] !== '>') continue;
       const closing = /^(?:[ \t]+(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:\\.|[^)\\])*\)))?[ \t]*\)/.exec(text.slice(pos));
-      const linkEnd = closing && pos + closing[0].length;
-      if (closing && start < linkEnd && end <= linkEnd) return { from, to };
+      if (!closing) continue;
+      const end = pos + closing[0].length;
+      yield { start: opening, labelEnd: i, end, from, to };
+      i = end - 1;
+      brackets.length = 0;
     }
-    return null;
   }
 
   function escapeLinkLabel(label) {
@@ -746,6 +824,48 @@
     return result.join('');
   }
 
+  function linkLabel(text) {
+    // A link cannot contain another link. Retain the visible, formatted label.
+    let result = '';
+    let cursor = 0;
+    for (const link of inlineLinks(text)) {
+      result += text.slice(cursor, link.start) + text.slice(link.start + 1, link.labelEnd);
+      cursor = link.end;
+    }
+    return escapeLinkLabel(result + text.slice(cursor));
+  }
+
+  function linkRanges(doc, start, end) {
+    const ranges = [];
+    let paragraph = null;
+    for (const { line, text, offset, literal, listItem } of markdownLines(doc, start.line, end.line)) {
+      if (literal || !text.trim()) {
+        paragraph = null;
+        continue;
+      }
+      const heading = headingBounds(text, offset);
+      const task = listItem && /^\[[ xX]\][ \t]+/.exec(text.slice(offset));
+      const contentStart = task ? offset + task[0].length : heading.end;
+      const from = Math.max(line === start.line ? start.ch : 0, contentStart);
+      const to = Math.min(line === end.line ? end.ch : text.length, heading.closing);
+      const part = text.slice(from, to);
+      if (!part.trim()) {
+        paragraph = null;
+        continue;
+      }
+      const finish = { line, ch: from + part.trimEnd().length };
+      if (paragraph && !offset && !heading.level) {
+        paragraph.to = finish;
+      } else {
+        const ch = from + part.length - part.trimStart().length;
+        paragraph = { from: { line, ch }, to: finish };
+        ranges.push(paragraph);
+      }
+      if (heading.level) paragraph = null;
+    }
+    return ranges;
+  }
+
   function editLink(cm) {
     const doc = cm.getDoc();
     const start = doc.getCursor('start');
@@ -757,31 +877,32 @@
     const blockStart = { line: first, ch: 0 };
     const offset = doc.indexFromPos(blockStart);
     const block = doc.getRange(blockStart, { line: last, ch: doc.getLine(last).length });
-    const url = findLinkDestination(block, doc.indexFromPos(start) - offset, doc.indexFromPos(end) - offset);
-    if (url) {
-      doc.setSelection(doc.posFromIndex(offset + url.from), doc.posFromIndex(offset + url.to));
-      return;
+    const selectionStart = doc.indexFromPos(start) - offset;
+    const selectionEnd = doc.indexFromPos(end) - offset;
+    for (const link of inlineLinks(block)) {
+      if (selectionStart >= link.end || selectionEnd < link.start) continue;
+      if (selectionStart >= link.start && selectionEnd <= link.end) {
+        doc.setSelection(doc.posFromIndex(offset + link.from), doc.posFromIndex(offset + link.to));
+        return;
+      }
+      // A partially selected link would leave broken Markdown outside the edit.
+      if (selectionEnd > link.start && (selectionStart > link.start || selectionEnd < link.end)) return;
     }
 
-    // A Markdown link cannot span a blank line. Keep paragraph breaks intact
-    // and select every destination so one paste fills all of them.
-    const selected = doc.getRange(start, end) || '링크';
+    const ranges = selectionStart === selectionEnd ? [{ from: start, to: end }] : linkRanges(doc, start, end);
+    if (!ranges.length) return;
     const destination = 'https://';
     const urlStarts = [];
-    const startIndex = doc.indexFromPos(start);
     let replacement = '';
-    for (const part of selected.split(/(\r?\n(?:[ \t]*\r?\n)+)/)) {
-      const label = part.trim();
-      if (!label) {
-        replacement += part;
-        continue;
-      }
-      const labelStart = part.indexOf(label);
-      replacement += part.slice(0, labelStart) + '[' + escapeLinkLabel(label) + '](';
-      urlStarts.push(startIndex + replacement.length);
-      replacement += destination + ')' + part.slice(labelStart + label.length);
+    let cursor = start;
+    for (const range of ranges) {
+      const label = linkLabel(doc.getRange(range.from, range.to)) || '링크';
+      replacement += doc.getRange(cursor, range.from) + '[' + label + '](';
+      urlStarts.push(offset + selectionStart + replacement.length);
+      replacement += destination + ')';
+      cursor = range.to;
     }
-    if (!urlStarts.length) return;
+    replacement += doc.getRange(cursor, end);
     cm.operation(() => {
       doc.replaceRange(replacement, start, end);
       doc.setSelections(urlStarts.map(index => ({
