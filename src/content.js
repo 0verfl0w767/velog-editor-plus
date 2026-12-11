@@ -261,6 +261,7 @@
 
   function closePopover() {
     if (activePopover && activePopover.parentNode) {
+      activePopover.dispatchEvent(new Event('veb:close'));
       activePopover.parentNode.removeChild(activePopover);
     }
     activePopover = null;
@@ -279,7 +280,11 @@
     pop.className = 'veb-popover';
     buildContentFn(pop);
     document.body.appendChild(pop);
+    positionPopover(anchorEl, pop);
+    activePopover = pop;
+  }
 
+  function positionPopover(anchorEl, pop) {
     const rect = anchorEl.getBoundingClientRect();
     const popRect = pop.getBoundingClientRect();
     let left = rect.left;
@@ -289,12 +294,14 @@
       left = Math.max(12, window.innerWidth - popRect.width - 12);
     }
     if (top + popRect.height > window.innerHeight - 12) {
-      top = Math.max(12, rect.top - popRect.height - 6);
+      const above = rect.top - popRect.height - 6;
+      top = above >= 12 || !pop.classList.contains('veb-image-popover')
+        ? Math.max(12, above)
+        : Math.max(12, window.innerHeight - popRect.height - 12);
     }
 
     pop.style.left = `${left}px`;
     pop.style.top = `${top}px`;
-    activePopover = pop;
   }
 
   function getActiveUnderlineBarColor() {
@@ -526,84 +533,195 @@
   }
 
   function buildImagePopover(pop) {
-    const edit = sendBridgeCommand('getImageEdit').imageEdit;
+    const image = sendBridgeCommand('getImageEdit').imageEdit;
+    pop.classList.add('veb-image-popover');
     const header = document.createElement('div');
     header.className = 'veb-popover-header';
     header.textContent = '이미지 편집';
     pop.appendChild(header);
 
-    if (!edit) {
+    if (!image) {
       const help = document.createElement('p');
       help.className = 'veb-image-help';
-      help.textContent = '이미지 줄에 커서를 두거나, 나란히 배치할 이미지 줄을 최대 4개까지 선택하세요.';
+      help.textContent = '사진 한 장이 있는 줄에 커서를 두고 이미지 편집을 열어주세요.';
       pop.appendChild(help);
       return;
     }
 
-    pop.classList.add('veb-image-popover');
     const form = document.createElement('form');
     form.className = 'veb-image-form';
-    const layout = document.createElement('select');
-    layout.className = 'veb-text-input';
-    layout.add(new Option('세로로 쌓기', 'stack'));
-    layout.add(new Option('나란히 배치', 'row'));
-    layout.value = edit.layout;
-
-    function addField(container, text, input) {
+    function addField(text, input) {
       const label = document.createElement('label');
       label.append(text, input);
-      container.appendChild(label);
+      form.appendChild(label);
+      return label;
+    }
+    function makeInput(type, value = '') {
+      const input = document.createElement('input');
+      input.type = type;
+      input.value = value;
+      if (type === 'text' || type === 'number') input.className = 'veb-text-input';
+      return input;
+    }
+    function makeSelect(options) {
+      const input = document.createElement('select');
+      input.className = 'veb-text-input';
+      options.forEach(([label, value]) => input.add(new Option(label, value)));
+      return input;
     }
 
-    if (edit.images.length > 1) addField(form, '배치', layout);
-    const fields = edit.images.map((image, index) => {
-      const group = document.createElement('fieldset');
-      const legend = document.createElement('legend');
-      legend.textContent = '이미지 ' + (index + 1);
-      group.appendChild(legend);
-      const width = document.createElement('input');
-      width.type = 'number';
-      width.min = '1';
-      width.max = '4096';
-      width.placeholder = '자동';
-      const alt = document.createElement('input');
-      const caption = document.createElement('input');
-      for (const [name, input, label] of [
-        ['width', width, '너비 (px)'], ['alt', alt, '대체 텍스트'], ['caption', caption, '이미지 설명'],
-      ]) {
-        input.className = 'veb-text-input';
-        input.value = image[name];
-        addField(group, label, input);
-      }
-      form.appendChild(group);
-      return { width, alt, caption };
-    });
+    const width = makeInput('number', image.width === '100%' ? '' : image.width);
+    width.min = '1';
+    width.max = '4096';
+    width.placeholder = '자동';
+    const fullWidth = makeInput('checkbox');
+    fullWidth.checked = image.width === '100%';
+    const ratio = makeSelect([
+      ['원본 비율', 'original'], ['1:1 정사각형', '1:1'], ['4:3', '4:3'], ['16:9', '16:9'],
+      ['1:2 세로', '1:2'], ['2:3 세로', '2:3'], ['9:16 세로', '9:16'], ['직접 입력', 'custom'],
+    ]);
+    const currentRatio = image.ratio || 'original';
+    ratio.value = [...ratio.options].some(option => option.value === currentRatio) ? currentRatio : 'custom';
+    const customRatio = makeInput('text', image.ratio || '');
+    customRatio.placeholder = '예: 1:2';
+    customRatio.pattern = '[1-9][0-9]{0,2}:[1-9][0-9]{0,2}';
+    customRatio.required = true;
+    const fit = makeSelect([['영역 가득 채우기', 'cover'], ['사진 전체 보이기', 'contain']]);
+    fit.value = image.fit || 'cover';
+    const alt = makeInput('text', image.alt);
+    const caption = makeInput('text', image.caption);
+    const file = makeInput('file');
+    file.accept = 'image/*';
 
+    addField('너비 (px)', width);
+    addField('너비 채우기', fullWidth);
+    addField('사진 비율', ratio);
+    const customField = addField('가로:세로', customRatio);
+    const fitField = addField('맞춤 방식', fit);
+    addField('대체 텍스트', alt);
+    addField('사진 아래 설명', caption);
+    const fileField = addField('원본 파일', file);
+    fileField.hidden = true;
+
+    const preview = document.createElement('img');
+    preview.className = 'veb-image-preview';
+    preview.alt = '사진 편집 미리보기';
+    let fileUrl = '';
+    file.addEventListener('change', () => {
+      if (fileUrl) URL.revokeObjectURL(fileUrl);
+      fileUrl = file.files.length ? URL.createObjectURL(file.files[0]) : '';
+      updateForm();
+    });
+    pop.addEventListener('veb:close', () => {
+      if (fileUrl) URL.revokeObjectURL(fileUrl);
+    }, { once: true });
+
+    const status = document.createElement('p');
+    status.className = 'veb-image-help';
+    status.setAttribute('role', 'status');
+    status.hidden = true;
     const submit = document.createElement('button');
-    submit.className = 'veb-btn veb-btn-primary';
     submit.type = 'submit';
-    submit.textContent = '적용';
-    const error = document.createElement('p');
-    error.className = 'veb-image-help';
-    error.setAttribute('role', 'status');
-    error.hidden = true;
-    form.append(error, submit);
-    form.addEventListener('submit', (event) => {
+    submit.className = 'veb-btn veb-btn-primary';
+    let settingsRevision = 0;
+    form.append(preview, status, submit);
+    pop.appendChild(form);
+
+    function enteredRatio() {
+      return ratio.value === 'custom' ? customRatio.value : ratio.value;
+    }
+
+    function needsResize() {
+      const selected = enteredRatio();
+      return selected !== 'original' && (selected !== image.ratio || fit.value !== image.fit || Boolean(file.files.length));
+    }
+
+    function updateForm() {
+      settingsRevision++;
+      width.disabled = fullWidth.checked;
+      customField.hidden = customRatio.disabled = ratio.value !== 'custom';
+      fitField.hidden = ratio.value === 'original';
+      if (ratio.value === 'original') fileField.hidden = true;
+      const fixed = enteredRatio();
+      const [x, y] = fixed.split(':').map(Number);
+      const aspect = fixed === 'original' ? null : x / y;
+      preview.src = fileUrl || image.originalSrc || image.src;
+      preview.style.width = aspect >= 0.1 && aspect <= 10 ? Math.min(288, Math.round(120 * aspect)) + 'px' : '';
+      preview.style.aspectRatio = aspect >= 0.1 && aspect <= 10 ? fixed.replace(':', ' / ') : '';
+      preview.style.objectFit = ratio.value !== 'original' && fit.value === 'cover' ? 'cover' : 'contain';
+      submit.textContent = needsResize() ? '비율 적용 및 업로드' : '적용';
+      const anchor = document.querySelector('#veb-toolbar-group [aria-label="이미지 편집"].veb-active');
+      if (pop.isConnected && anchor) positionPopover(anchor, pop);
+    }
+    form.addEventListener('input', updateForm);
+    updateForm();
+
+    form.addEventListener('submit', async event => {
       event.preventDefault();
-      const images = fields.map(({ width, alt, caption }) => ({
-        width: width.value ? String(width.valueAsNumber) : '',
+      const params = {
+        width: fullWidth.checked ? '100%' : (width.value ? String(width.valueAsNumber) : ''),
         alt: alt.value,
         caption: caption.value,
-      }));
-      if (!sendBridgeCommand('applyImageEdit', { layout: layout.value, images }).ok) {
-        error.textContent = '이미지를 다시 선택한 뒤 시도하세요.';
-        error.hidden = false;
+        original: ratio.value === 'original',
+      };
+      const failure = text => {
+        status.textContent = text;
+        status.hidden = false;
+      };
+      if (!needsResize()) {
+        if (sendBridgeCommand('applyImageEdit', params).ok) closePopover();
+        else failure('사진을 다시 선택한 뒤 시도해 주세요.');
         return;
       }
-      closePopover();
+
+      const resize = { ...params, ratio: enteredRatio(), fit: fit.value };
+      const revision = settingsRevision;
+      submit.disabled = true;
+      failure('사진을 준비하고 있습니다.');
+      try {
+        const blob = await globalThis.vebResizeImage({
+          src: image.originalSrc || image.src, file: file.files[0], ratio: resize.ratio, fit: resize.fit,
+        });
+        if (!pop.isConnected) return;
+        if (settingsRevision !== revision) {
+          status.hidden = true;
+          return;
+        }
+        if (!uploadEditedImage(blob, resize)) {
+          failure('업로드 중인 사진이 있는지 확인하고 다시 시도해 주세요.');
+          return;
+        }
+        closePopover();
+        showToast('비율을 조정한 사진을 벨로그에 올리고 있습니다.');
+      } catch (error) {
+        fileField.hidden = !error.message.includes('원본 파일');
+        failure(error.message);
+        updateForm();
+      } finally {
+        submit.disabled = false;
+      }
     });
-    pop.appendChild(form);
   }
+
+  function uploadEditedImage(blob, params) {
+    const clipboardData = new DataTransfer();
+    clipboardData.items.add(new File([blob], 'velog-image.png', { type: 'image/png' }));
+    const event = new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true });
+    if (!sendBridgeCommand('prepareImageUpload', params).ok) return false;
+    window.dispatchEvent(event);
+    if (event.defaultPrevented) return true;
+    sendBridgeCommand('cancelImageUpload');
+    return false;
+  }
+
+  window.addEventListener('veb:image-upload', event => {
+    const messages = {
+      saved: '비율을 조정한 사진으로 바꿨습니다.',
+      failed: '사진이 올라가지 않았습니다. 원본은 그대로 두었습니다.',
+      changed: '업로드 중 글이 바뀌었습니다. 기존 사진과 새 사진 위치를 확인해 주세요.',
+    };
+    if (Object.hasOwn(messages, event.detail)) showToast(messages[event.detail]);
+  });
 
   function buildTablePopover(pop) {
     let selRows = 3;
