@@ -12,7 +12,6 @@
   let activeMarkers = [];
   let activeFormatPairs = [];
   let imageEditSession = null;
-  let imageUpload = null;
 
   const styledSpanPattern = /^<span\s+style="([^"]*)"\s*>$/i;
 
@@ -45,7 +44,6 @@
 
     cm.on('changes', () => {
       if (imageEditSession?.cm === cm) imageEditSession = null;
-      if (imageUpload?.cm === cm) queueMicrotask(checkImageUpload);
       try {
         refreshCleanViewMarkers(cm);
         const state = buildState(cm, true);
@@ -683,32 +681,60 @@
     const alt = decodeImageMarkdown(md[1]);
     return validateImage({
       src: decodeImageMarkdown(md[2] ?? md[3]),
-      alt, caption: alt, title: decodeImageMarkdown(md[4] ?? md[5] ?? md[6] ?? ''),
+      alt, caption: '', title: decodeImageMarkdown(md[4] ?? md[5] ?? md[6] ?? ''),
       width: '', height: '',
     });
   }
 
-  function renderEditedImage(image, legacyCaption = false) {
-    const { src, alt, title, width, height, caption, originalSrc, ratio, fit } = image;
-    const imageTag = '<img' + Object.entries({ src, alt, title, width, height })
+  function renderImageTag(image, style = '') {
+    const { src, alt, title, width, height } = image;
+    return '<img' + Object.entries({ src, alt, title, width, height, style })
       .filter(([name, value]) => value || name === 'alt')
       .map(([name, value]) => ' ' + name + '="' + escapeImageHtml(value) + '"').join('') + '>';
+  }
+
+  function renderEditedImage(image) {
+    const { ratio, fit, caption } = image;
+    const classes = ratio ? ' veb-image-' + fit + ' veb-image-ratio-' + ratio.replace(':', '-') : '';
+    const style = ratio
+      ? 'aspect-ratio: ' + ratio.replace(':', ' / ') + '; height: auto; object-fit: ' + fit + ';'
+      : '';
+    const description = caption
+      ? '<p class="veb-image-caption" style="text-align: center; font-size: 0.8125rem;">' + escapeImageHtml(caption) + '</p>'
+      : '';
+    return '<div class="' + imageLayoutClass + ' veb-image-styled' + classes + '"><p>' +
+      renderImageTag(image, style) + '</p>' + description + '</div>';
+  }
+
+  function renderLegacyImage(image, legacyCaption) {
+    const { caption, originalSrc, ratio, fit } = image;
     const tag = legacyCaption ? 'em' : 'span';
     const description = caption ? '<br><' + tag + '>' + escapeImageHtml(caption) + '</' + tag + '>' : '';
     const attributes = originalSrc
       ? ' data-veb-original="' + escapeImageHtml(originalSrc) + '" data-veb-ratio="' + ratio + '" data-veb-fit="' + fit + '"'
       : '';
-    return '<div class="' + imageLayoutClass + '"' + attributes + '><p>' + imageTag + description + '</p></div>';
+    return '<div class="' + imageLayoutClass + '"' + attributes + '><p>' + renderImageTag(image) + description + '</p></div>';
   }
 
   function readEditedImage(text) {
-    if (!text.startsWith('<div class="' + imageLayoutClass + '"')) return null;
+    if (!text.startsWith('<div class="' + imageLayoutClass)) return null;
     const fragment = document.createElement('template');
     fragment.innerHTML = text;
     const root = fragment.content.firstElementChild;
-    const paragraph = root?.firstElementChild;
-    const image = readImageElement(paragraph?.firstElementChild, paragraph?.querySelector('em, span')?.textContent ?? '');
+    const photograph = root?.firstElementChild?.firstElementChild;
+    const caption = root?.querySelector('.veb-image-caption, em, span')?.textContent ?? '';
+    const styled = root?.classList.contains('veb-image-styled');
+    if (styled) photograph?.removeAttribute('style');
+    const image = readImageElement(photograph, caption);
     if (!image) return null;
+    if (styled) {
+      const ratioClass = [...root.classList].find(name => name.startsWith('veb-image-ratio-'));
+      const ratio = ratioClass?.slice('veb-image-ratio-'.length).replace('-', ':') ?? '';
+      if (ratioClass && !validImageRatio(ratio)) return null;
+      const fit = root.classList.contains('veb-image-contain') ? 'contain' : 'cover';
+      Object.assign(image, { ratio, fit });
+      return renderEditedImage(image) === text ? image : null;
+    }
     const originalSrc = root.getAttribute('data-veb-original');
     if (originalSrc) {
       const ratio = root.getAttribute('data-veb-ratio');
@@ -717,7 +743,7 @@
           !validateImage({ ...image, src: originalSrc })) return null;
       Object.assign(image, { originalSrc, ratio, fit });
     }
-    return renderEditedImage(image) === text || renderEditedImage(image, true) === text ? image : null;
+    return renderLegacyImage(image, false) === text || renderLegacyImage(image, true) === text ? image : null;
   }
 
   function validImageRatio(ratio) {
@@ -756,10 +782,17 @@
     const session = imageEditSession;
     if (!session || session.cm !== cm || session.doc !== cm.getDoc()) return null;
     const { doc, from, to, source, image } = session;
-    const { width, alt, caption } = params;
+    const { width, alt, caption, ratio, fit } = params;
     if (doc.getRange(from, to) !== source || ![width, alt, caption].every(value => typeof value === 'string') ||
-        (width !== '100%' && !validImageDimension(width)) || /[\r\n]/.test(alt + caption)) return null;
-    return { session, edited: { ...image, width, alt, caption, height: width === image.width ? image.height : '' } };
+        (width !== '100%' && !validImageDimension(width)) || /[\r\n]/.test(alt + caption) ||
+        (ratio !== '' && !validImageRatio(ratio)) || !['cover', 'contain'].includes(fit)) return null;
+    return {
+      session,
+      edited: {
+        ...image, src: image.originalSrc || image.src, width, alt, caption, ratio, fit,
+        height: !ratio && width === image.width ? image.height : '',
+      },
+    };
   }
 
   function replaceEditedImage(doc, { from, to }, image) {
@@ -774,83 +807,13 @@
     const change = getImageChanges(cm, params);
     if (!change) return false;
     const { edited, session } = change;
-    if (params.original && edited.originalSrc) {
-      edited.src = edited.originalSrc;
-      edited.originalSrc = edited.ratio = edited.fit = edited.height = '';
-    }
     const unchanged = !session.existing &&
-      ['width', 'alt', 'caption'].every(name => edited[name] === session.image[name]);
+      !edited.ratio && ['width', 'alt', 'caption'].every(name => edited[name] === session.image[name]);
     if (!unchanged && renderEditedImage(edited) !== session.source) {
       cm.operation(() => replaceEditedImage(session.doc, session, edited));
     }
     cm.focus();
     return true;
-  }
-
-  function prepareImageUpload(cm, params) {
-    const change = getImageChanges(cm, params);
-    if (!change || imageUpload || !validImageRatio(params.ratio) || !['cover', 'contain'].includes(params.fit)) return false;
-    const { session, edited } = change;
-    const { doc } = session;
-    const original = doc.getValue('\n');
-    if (original.includes('![업로드중..](')) return false;
-    const prefix = original + '\n\n';
-    const last = { line: doc.lastLine(), ch: doc.getLine(doc.lastLine()).length };
-    imageUpload = {
-      cm, doc, original, prefix, session, edited,
-      originalSrc: edited.originalSrc || edited.src, ratio: params.ratio, fit: params.fit,
-      timer: setTimeout(() => finishImageUpload('failed'), 45000),
-    };
-    cm.operation(() => {
-      doc.replaceRange('\n\n', last);
-      doc.setCursor({ line: doc.lastLine(), ch: 0 });
-    });
-    cm.focus();
-    return true;
-  }
-
-  function finishImageUpload(status, url) {
-    const upload = imageUpload;
-    if (!upload) return;
-    imageUpload = null;
-    clearTimeout(upload.timer);
-    const { cm, doc, original, prefix, session, edited, temp } = upload;
-    const current = doc.getValue('\n');
-    const tail = current.startsWith(prefix) ? current.slice(prefix.length) : null;
-    if (cm.getDoc() !== doc) status = 'changed';
-
-    if (status === 'saved') {
-      const docEnd = { line: doc.lastLine(), ch: doc.getLine(doc.lastLine()).length };
-      cm.operation(() => {
-        doc.replaceRange('', doc.posFromIndex(original.length), docEnd);
-        replaceEditedImage(doc, session, {
-          ...edited, src: url, height: '', originalSrc: upload.originalSrc, ratio: upload.ratio, fit: upload.fit,
-        });
-      });
-    } else if (status === 'failed' && (tail === '' || (temp && tail === temp))) {
-      doc.replaceRange('', doc.posFromIndex(original.length),
-        { line: doc.lastLine(), ch: doc.getLine(doc.lastLine()).length });
-    }
-
-    window.dispatchEvent(new CustomEvent('veb:image-upload', { detail: status }));
-  }
-
-  function checkImageUpload() {
-    const upload = imageUpload;
-    if (!upload) return;
-    const current = upload.doc.getValue('\n');
-    if (!current.startsWith(upload.prefix)) {
-      finishImageUpload('changed');
-      return;
-    }
-    const tail = current.slice(upload.prefix.length);
-    if (/^!\[업로드중\.\.\]\(blob:[^)]+\)\n?$/.test(tail)) {
-      upload.temp = tail;
-      return;
-    }
-    const image = /^!\[\]\((https:\/\/velog\.velcdn\.com\/images\/[^)\s]+)\)\n?$/.exec(tail);
-    if (upload.temp && image) finishImageUpload('saved', image[1]);
-    else if (tail) finishImageUpload('changed');
   }
 
   window.addEventListener('veb:command', (e) => {
@@ -905,15 +868,6 @@
 
         case 'applyImageEdit':
           response = { ok: applyImageEdit(cm, params), ready: true };
-          break;
-
-        case 'prepareImageUpload':
-          response = { ok: prepareImageUpload(cm, params), ready: true };
-          break;
-
-        case 'cancelImageUpload':
-          if (imageUpload?.cm === cm) finishImageUpload('failed');
-          response = { ok: true, ready: true };
           break;
 
         default:

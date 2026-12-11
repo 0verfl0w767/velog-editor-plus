@@ -21,12 +21,6 @@
   "permissions": [
     "storage"
   ],
-  "host_permissions": [
-    "https://velog.velcdn.com/*"
-  ],
-  "background": {
-    "service_worker": "src/image-worker.js"
-  },
   "content_scripts": [
     {
       "matches": [
@@ -36,7 +30,6 @@
         "src/styles.css"
       ],
       "js": [
-        "src/image-resize.js",
         "src/content.js"
       ],
       "run_at": "document_idle"

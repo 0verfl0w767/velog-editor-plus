@@ -238,7 +238,7 @@
 }
 
 .veb-image-popover {
-  width: min(320px, calc(100vw - 24px));
+  width: min(344px, calc(100vw - 24px));
   max-height: calc(100vh - 24px);
   box-sizing: border-box;
   overflow: auto;
@@ -251,7 +251,7 @@
 
 .veb-image-form label {
   display: grid;
-  grid-template-columns: 98px minmax(0, 1fr);
+  grid-template-columns: 108px minmax(0, 1fr);
   align-items: center;
   gap: 6px;
 }
@@ -271,22 +271,82 @@
   justify-self: start;
 }
 
-.veb-image-popover input[type="file"] {
-  max-width: 100%;
-  font-size: 0.75rem;
+.veb-image-ratios {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.veb-image-ratios legend {
+  padding: 0;
+  margin-bottom: 6px;
+}
+
+.veb-image-ratio-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.veb-image-ratio-button[aria-pressed="true"] {
+  border-color: var(--veb-primary);
+  background: color-mix(in srgb, var(--veb-primary) 12%, var(--veb-bg-surface));
+  color: var(--veb-text-main);
 }
 
 .veb-image-preview {
-  display: block;
-  justify-self: center;
-  max-width: 100%;
-  max-height: 120px;
+  display: grid;
+  justify-items: center;
+  gap: 5px;
   margin: 4px 0;
+}
+
+.veb-image-preview img {
+  display: block;
+  max-width: 100%;
+  max-height: 112px;
   object-fit: contain;
 }
 
-.veb-image-form button {
+.veb-image-apply {
   justify-self: end;
+}
+
+.veb-image-styled > p:first-child {
+  margin: 0;
+}
+
+.veb-image-styled {
+  margin: 1.5rem 0;
+}
+
+.veb-image-styled > p:first-child > img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
+  aspect-ratio: var(--veb-photo-ratio, auto);
+}
+
+.veb-image-styled.veb-image-cover > p:first-child > img {
+  object-fit: cover;
+}
+
+.veb-image-styled.veb-image-contain > p:first-child > img {
+  object-fit: contain;
+}
+
+.veb-image-styled > .veb-image-caption,
+.veb-image-preview > .veb-image-caption {
+  margin: 0.35rem auto 0;
+  color: inherit;
+  font-size: 0.8125rem;
+  font-weight: normal;
+  line-height: 1.45;
+  text-align: center;
+  opacity: 0.75;
+  overflow-wrap: anywhere;
 }
 
 .veb-image-help {
