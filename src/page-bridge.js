@@ -408,18 +408,13 @@
 
     cm.operation(() => {
       clearInlineMarkers();
-      const pictures = new Map();
       if (!cleanModeEnabled) {
-        syncImageMarkers(doc, pictures);
+        syncImageMarkers(doc, new Map());
         return;
       }
 
       const tagsByLine = scanInlineTags(doc);
-      const protectedImages = getImageProtectedRanges(tagsByLine);
-      for (let line = doc.firstLine(); line <= doc.lastLine(); line++) {
-        const picture = readImageLine(doc, line, protectedImages);
-        if (picture) pictures.set(line, picture);
-      }
+      const pictures = getImageLines(doc, tagsByLine);
       syncImageMarkers(doc, pictures);
 
       const styles = [];
@@ -618,7 +613,29 @@
     return { from: replaceFrom, to: replaceTo, before, after, text, styles, sameStyle, enclosingColor };
   }
 
-  function applyStyleSelection(doc, from, to, prefix, kind) {
+  function compareTagPositions(a, b) {
+    return a.from.line - b.from.line || a.from.ch - b.from.ch;
+  }
+
+  function applyInlineChanges(doc, changes) {
+    if (!changes.length) return;
+    let selectionStart;
+    let selectionEnd;
+    let offset = 0;
+    for (const change of changes) {
+      const start = change.from + offset + change.contentOffset;
+      selectionStart ??= start;
+      selectionEnd = start + change.contentLength;
+      offset += change.replacement.length - (change.to - change.from);
+    }
+    for (let index = changes.length - 1; index >= 0; index--) {
+      const { from, to, replacement } = changes[index];
+      doc.replaceRange(replacement, doc.posFromIndex(from), doc.posFromIndex(to));
+    }
+    doc.setSelection(doc.posFromIndex(selectionStart), doc.posFromIndex(selectionEnd));
+  }
+
+  function applyStyleSelection(doc, from, to, prefix, kind, tagsByLine, photoBlocks) {
     const css = styledSpanPattern.exec(prefix)?.[1];
     if (!css) return false;
     const incoming = readInlineStyle(css);
@@ -626,7 +643,11 @@
 
     const start = doc.indexFromPos(from);
     const end = doc.indexFromPos(to);
-    const tags = Array.from(scanInlineTags(doc).values()).flat();
+    const tags = Array.from(tagsByLine.values()).flat();
+    if (photoBlocks.length) {
+      tags.push(...photoBlocks);
+      tags.sort(compareTagPositions);
+    }
     const spans = getStyledSpans(doc, tags, start, end);
     // A single wrapper crossing an existing tag can move that tag's effect.
     // Keep each replacement within a run of text with the same enclosing tags.
@@ -638,9 +659,6 @@
     // A mixed selection applies the requested style everywhere. A second
     // application can remove it when every selected run has that style.
     const removeStyle = ranges.every(range => range.sameStyle);
-    let selectionStart;
-    let selectionEnd;
-    let offset = 0;
     const changes = ranges.map(range => {
       const { styles, before, after, text, enclosingColor } = range;
       if (!removeStyle) {
@@ -653,24 +671,76 @@
 
       const opening = styles.map(style => `<span style="${style}">`).join('');
       const replacement = before + opening + text + '</span>'.repeat(styles.length) + after;
-      const textStart = range.from + offset + before.length + opening.length;
-      selectionStart ??= textStart;
-      selectionEnd = textStart + text.length;
-      offset += replacement.length - (range.to - range.from);
-      return { from: range.from, to: range.to, replacement };
+      return {
+        from: range.from, to: range.to, replacement,
+        contentOffset: before.length + opening.length, contentLength: text.length,
+      };
     });
-    for (const change of changes.reverse()) {
-      doc.replaceRange(change.replacement, doc.posFromIndex(change.from), doc.posFromIndex(change.to));
-    }
-    doc.setSelection(doc.posFromIndex(selectionStart), doc.posFromIndex(selectionEnd));
+    applyInlineChanges(doc, changes);
     return true;
+  }
+
+  function inlineWrapChange(doc, start, end, { prefix, suffix, placeholder }, split = false) {
+    const selected = doc.getRange(start, end);
+    let from = doc.indexFromPos(start);
+    let to = doc.indexFromPos(end);
+    let text = selected || placeholder;
+    let opening = prefix;
+    let closing = suffix;
+
+    // A split range can include one delimiter while the other sits just outside the selection.
+    if (selected && selected.length >= prefix.length + suffix.length &&
+        selected.startsWith(prefix) && selected.endsWith(suffix)) {
+      text = selected.slice(prefix.length, selected.length - suffix.length);
+      opening = closing = '';
+    } else {
+      const before = start.ch >= prefix.length &&
+        doc.getRange({ line: start.line, ch: start.ch - prefix.length }, start) === prefix;
+      const after = doc.getRange(end, { line: end.line, ch: end.ch + suffix.length }) === suffix;
+      if (before && after) {
+        from -= prefix.length;
+        to += suffix.length;
+        text = selected;
+        opening = closing = '';
+      } else if (split && before && selected.endsWith(suffix)) {
+        from -= prefix.length;
+        text = selected.slice(0, selected.length - suffix.length);
+        opening = closing = '';
+      } else if (split && selected.startsWith(prefix) && after) {
+        to += suffix.length;
+        text = selected.slice(prefix.length);
+        opening = closing = '';
+      }
+    }
+
+    return { from, to, replacement: opening + text + closing, contentOffset: opening.length, contentLength: text.length };
+  }
+
+  function wrapOutsidePhotos(doc, start, end, options, tagsByLine, photoBlocks) {
+    const boundaries = Array.from(tagsByLine.values()).flat().filter(tag =>
+      tag.paragraphBreak || (tag.literal && tag.from.line < tag.to.line)
+    );
+    boundaries.push(...photoBlocks);
+    boundaries.sort(compareTagPositions);
+    const ranges = splitSelectionAtTags(doc, boundaries, [], start, end);
+    const changes = [];
+    for (const range of ranges) {
+      const text = doc.getRange(doc.posFromIndex(range.start), doc.posFromIndex(range.end));
+      const trimmed = text.trim();
+      if (!trimmed) continue;
+      const from = range.start + text.length - text.trimStart().length;
+      changes.push(inlineWrapChange(doc, doc.posFromIndex(from), doc.posFromIndex(from + trimmed.length), options, true));
+    }
+    applyInlineChanges(doc, changes);
   }
 
   function handleWrapInline(cm, params) {
     const doc = cm.getDoc();
-    const prefix = params.prefix || '';
-    const suffix = params.suffix || '';
-    const placeholder = params.placeholder || '텍스트';
+    const options = {
+      prefix: params.prefix || '',
+      suffix: params.suffix || '',
+      placeholder: params.placeholder || '텍스트',
+    };
     const styleKind = params.styleKind || '';
 
     const selStart = doc.getCursor('start');
@@ -678,37 +748,18 @@
     const selected = doc.getRange(selStart, selEnd);
 
     cm.operation(() => {
-      if (selected && styleKind && applyStyleSelection(doc, selStart, selEnd, prefix, styleKind)) {
+      const tagsByLine = scanInlineTags(doc);
+      const pictures = getImageLines(doc, tagsByLine, selStart.line, selEnd.line);
+      const photoBlocks = Array.from(pictures.keys(), line => blockRange(doc, line, line));
+      if (selected && styleKind &&
+          applyStyleSelection(doc, selStart, selEnd, options.prefix, styleKind, tagsByLine, photoBlocks)) {
         return;
       }
-
-      const start = doc.indexFromPos(selStart);
-      const end = doc.indexFromPos(selEnd);
-      let from = start;
-      let to = end;
-      let text = selected || placeholder;
-      let opening = prefix;
-      let closing = suffix;
-
-      // An exact wrapper can be selected from either side of its delimiters.
-      if (selected && selected.length >= prefix.length + suffix.length &&
-          selected.startsWith(prefix) && selected.endsWith(suffix)) {
-        text = selected.slice(prefix.length, selected.length - suffix.length);
-        opening = closing = '';
-      } else if (selStart.ch >= prefix.length) {
-        const beforeRange = doc.getRange({ line: selStart.line, ch: selStart.ch - prefix.length }, selStart);
-        const afterRange = doc.getRange(selEnd, { line: selEnd.line, ch: selEnd.ch + suffix.length });
-        if (beforeRange === prefix && afterRange === suffix) {
-          from -= prefix.length;
-          to += suffix.length;
-          text = selected;
-          opening = closing = '';
-        }
+      if (photoBlocks.length) {
+        wrapOutsidePhotos(doc, doc.indexFromPos(selStart), doc.indexFromPos(selEnd), options, tagsByLine, photoBlocks);
+        return;
       }
-
-      doc.replaceRange(opening + text + closing, doc.posFromIndex(from), doc.posFromIndex(to));
-      const textStart = from + opening.length;
-      doc.setSelection(doc.posFromIndex(textStart), doc.posFromIndex(textStart + text.length));
+      applyInlineChanges(doc, [inlineWrapChange(doc, selStart, selEnd, options)]);
     });
 
     refreshCleanViewMarkers(cm);
@@ -877,6 +928,16 @@
     return Array.from(tagsByLine.values()).flat().filter(tag =>
       tag.literal && !tag.paragraphBreak && tag.from.line < tag.to.line
     );
+  }
+
+  function getImageLines(doc, tagsByLine, start = doc.firstLine(), end = doc.lastLine()) {
+    const pictures = new Map();
+    const protectedRanges = getImageProtectedRanges(tagsByLine);
+    for (let line = start; line <= end; line++) {
+      const picture = readImageLine(doc, line, protectedRanges);
+      if (picture) pictures.set(line, picture);
+    }
+    return pictures;
   }
 
   function readImageLine(doc, line, protectedRanges) {
