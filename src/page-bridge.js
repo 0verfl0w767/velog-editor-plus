@@ -246,6 +246,22 @@
     for (const picture of pending) markImageLine(doc, picture);
   }
 
+  function blockRange(doc, start, end) {
+    return {
+      from: start === doc.firstLine()
+        ? { line: start, ch: 0 } : { line: start - 1, ch: doc.getLine(start - 1).length },
+      to: end === doc.lastLine()
+        ? { line: end, ch: doc.getLine(end).length } : { line: end + 1, ch: 0 },
+      literal: true,
+    };
+  }
+
+  function htmlBlockEnd(text) {
+    if (/^ {0,3}<!--/.test(text)) return /-->/;
+    const match = /^ {0,3}<(pre|script|style|textarea)(?=[\s/>]|$)/i.exec(text);
+    return match ? new RegExp('</' + match[1] + '\\s*>', 'i') : null;
+  }
+
   function scanInlineTags(doc) {
     const lines = new Map();
     const openTags = [];
@@ -254,6 +270,8 @@
     let blockStart = firstLine;
     let fence = '';
     let fenceStart = firstLine;
+    let literalEnd = null;
+    let literalStart = firstLine;
 
     function addTag(tag) {
       const line = tag.from.line;
@@ -262,11 +280,7 @@
     }
 
     function excludeBlock(start, end, paragraphBreak = false) {
-      const from = start === firstLine
-        ? { line: start, ch: 0 } : { line: start - 1, ch: doc.getLine(start - 1).length };
-      const to = end === lastLine
-        ? { line: end, ch: doc.getLine(end).length } : { line: end + 1, ch: 0 };
-      addTag({ from, to, literal: true, paragraphBreak });
+      addTag({ ...blockRange(doc, start, end), paragraphBreak });
     }
 
     function scanBlock(endLine) {
@@ -337,6 +351,23 @@
 
     for (let line = firstLine; line <= lastLine; line++) {
       const text = doc.getLine(line);
+      if (!fence && !literalEnd) {
+        literalEnd = htmlBlockEnd(text);
+        if (literalEnd) {
+          scanBlock(line - 1);
+          openTags.length = 0;
+          literalStart = line;
+        }
+      }
+      if (literalEnd) {
+        if (literalEnd.test(text)) {
+          excludeBlock(literalStart, line);
+          literalEnd = null;
+        }
+        blockStart = line + 1;
+        continue;
+      }
+
       const delimiter = /^\s*(`{3,}|~{3,})(.*)$/.exec(text);
       const startsFence = delimiter && (delimiter[1][0] === '~' || !delimiter[2].includes('`'));
       if (fence || startsFence) {
@@ -356,7 +387,8 @@
         blockStart = line + 1;
       }
     }
-    if (fence) excludeBlock(fenceStart, lastLine);
+    if (literalEnd) excludeBlock(literalStart, lastLine);
+    else if (fence) excludeBlock(fenceStart, lastLine);
     else scanBlock(lastLine);
     return lines;
   }
