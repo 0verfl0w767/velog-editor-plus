@@ -198,7 +198,7 @@
 
   let activePopover = null;
   let activePopoverAnchor = null;
-  const imageEditButtonSelector = '.veb-cm-image-edit, .veb-cm-image-edit-icon';
+  const imageEditButtonSelector = '.veb-cm-image-edit';
   let floatingBarEl = null;
   let statusBarEl = null;
 
@@ -544,7 +544,7 @@
     if (!image) {
       const help = document.createElement('p');
       help.className = 'veb-image-help';
-      help.textContent = '본문 사진 옆의 편집 아이콘을 누르거나 사진이 있는 줄에 커서를 두세요.';
+      help.textContent = '본문 사진의 편집 아이콘을 누르거나 사진이 있는 줄에 커서를 두세요.';
       pop.appendChild(help);
       return;
     }

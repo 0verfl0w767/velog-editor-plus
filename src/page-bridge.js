@@ -180,10 +180,9 @@
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'veb-cm-image-edit';
-    button.tabIndex = -1;
     const label = image.caption || image.alt;
-    button.setAttribute('aria-label', label ? '사진 편집 · ' + label : '사진 편집');
-    button.title = '사진 편집';
+    button.setAttribute('aria-label', label ? '이미지 편집 · ' + label : '이미지 편집');
+    button.title = '이미지 편집';
 
     const thumbnail = document.createElement('img');
     thumbnail.alt = image.alt;
@@ -201,34 +200,19 @@
     missing.className = 'veb-cm-image-missing';
     missing.textContent = '사진을 불러오지 못했어요';
     missing.hidden = true;
-    button.append(thumbnail, missing);
+    const icon = document.createElement('span');
+    icon.className = 'veb-cm-image-edit-icon';
+    icon.setAttribute('aria-hidden', 'true');
+    icon.innerHTML = '<svg viewBox="0 0 24 24"><path d="m16 3 5 5-12 12-6 1 1-6Zm-3 3 5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    button.append(thumbnail, missing, icon);
 
-    const info = document.createElement('span');
-    info.className = 'veb-cm-image-info';
-    if (label) {
+    widget.appendChild(button);
+    if (image.caption) {
       const description = document.createElement('span');
       description.className = 'veb-cm-image-label';
-      description.textContent = label;
-      info.appendChild(description);
+      description.textContent = image.caption;
+      widget.appendChild(description);
     }
-    const actions = document.createElement('span');
-    actions.className = 'veb-cm-image-actions';
-    const edit = document.createElement('button');
-    edit.type = 'button';
-    edit.className = 'veb-cm-image-edit-icon';
-    edit.title = '이미지 편집';
-    edit.setAttribute('aria-label', label ? '이미지 편집 · ' + label : '이미지 편집');
-    edit.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m16 3 5 5-12 12-6 1 1-6Zm-3 3 5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-    const original = document.createElement('a');
-    original.href = image.originalSrc || image.src;
-    original.target = '_blank';
-    original.rel = 'noopener noreferrer';
-    original.textContent = '![]()';
-    original.title = '원본 이미지 열기';
-    original.setAttribute('aria-label', '원본 이미지 열기 (새 탭)');
-    actions.append(edit, original);
-    info.appendChild(actions);
-    widget.append(button, info);
 
     const marker = doc.markText(from, to, { replacedWith: widget, inclusiveLeft: false, inclusiveRight: false });
     activeImageMarkers.push({ doc, marker, source });
@@ -239,12 +223,10 @@
       marker.changed();
     }, { once: true });
     thumbnail.src = image.src;
-    const openEditor = event => {
+    button.addEventListener('click', () => {
       const range = marker.find();
-      if (range) event.currentTarget.dispatchEvent(new CustomEvent('veb:edit-image', { bubbles: true, detail: range.from.line }));
-    };
-    button.addEventListener('click', openEditor);
-    edit.addEventListener('click', openEditor);
+      if (range) button.dispatchEvent(new CustomEvent('veb:edit-image', { bubbles: true, detail: range.from.line }));
+    });
   }
 
   function syncImageMarkers(doc, pictures) {

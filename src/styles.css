@@ -691,10 +691,14 @@
   color: var(--veb-primary);
 }
 
+.CodeMirror pre.CodeMirror-line:has(.veb-cm-image) {
+  text-align: center;
+}
+
 .veb-cm-image {
-  display: inline-flex;
-  align-items: center;
-  gap: 12px;
+  display: inline-grid;
+  justify-items: center;
+  gap: 4px;
   max-width: min(100%, 80vw);
   padding: 3px 0;
   color: var(--veb-text-sub);
@@ -703,8 +707,11 @@
 }
 
 .veb-cm-image-edit {
-  display: block;
-  flex: none;
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-width: 34px;
+  min-height: 34px;
   max-width: min(192px, 42vw);
   padding: 0;
   border: 1px solid var(--veb-border);
@@ -720,8 +727,7 @@
   border-color: var(--veb-primary);
 }
 
-.veb-cm-image-edit:focus-visible,
-.veb-cm-image-actions > :focus-visible {
+.veb-cm-image-edit:focus-visible {
   outline: 2px solid var(--veb-primary);
   outline-offset: 2px;
 }
@@ -741,48 +747,35 @@
 
 .veb-cm-image-missing {
   display: block;
-  padding: 6px 8px;
+  padding: 6px 35px 6px 8px;
   white-space: normal;
 }
 
-.veb-cm-image-info {
-  display: grid;
-  gap: 3px;
-  min-width: 0;
-  max-width: 18ch;
-}
-
 .veb-cm-image-label {
+  max-width: min(36ch, 72vw);
   overflow: hidden;
+  text-align: center;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.veb-cm-image-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.veb-cm-image-edit-icon,
-.veb-cm-image-actions > a {
-  display: inline-grid;
+.veb-cm-image-edit-icon {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: grid;
   place-items: center;
-  height: 26px;
-  min-width: 26px;
-  padding: 0 4px;
+  width: 24px;
+  height: 24px;
   border: 1px solid var(--veb-border);
   border-radius: 5px;
-  background: var(--veb-bg-subtle);
+  background: var(--veb-bg-surface);
   color: var(--veb-text-sub);
-  font: 600 0.75rem/1 ui-monospace, Consolas, monospace;
-  text-decoration: none;
-  cursor: pointer;
+  box-shadow: 0 1px 4px #0002;
 }
 
-.veb-cm-image-edit-icon:hover,
-.veb-cm-image-edit-icon.veb-active,
-.veb-cm-image-actions > a:hover {
+.veb-cm-image-edit:hover .veb-cm-image-edit-icon,
+.veb-cm-image-edit.veb-active .veb-cm-image-edit-icon {
   border-color: var(--veb-primary);
   color: var(--veb-primary);
 }
