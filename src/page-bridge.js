@@ -381,7 +381,7 @@
         const name = rawName?.toLowerCase();
         const isBreak = /^<br\s*\/?>$/i.test(token);
         if (!isBreak && (!['span', 'u', 'mark'].includes(name) || token.endsWith('/>'))) {
-          addTag({ from, to, literal: true });
+          addTag({ from, to, literal: true, inlineComment: token.startsWith('<!--') });
           continue;
         }
         const closing = token.startsWith('</');
@@ -911,11 +911,30 @@
     return { start, end, level: hashes.length, closing };
   }
 
+  function isThematicBreak(text) {
+    return /^(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$/.test(text.trim());
+  }
+
+  function setextLevel(text) {
+    const underline = /^ {0,3}(=+|-+)[ \t]*$/.exec(text);
+    return underline ? (underline[1][0] === '=' ? 1 : 2) : 0;
+  }
+
   function isHeadingParagraph(block) {
     if (block.literal || headingBounds(block.text, block.offset).level) return false;
     const text = block.text.slice(block.offset).trim();
-    return Boolean(text) && !/^(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$/.test(text) &&
-      !/^\[[^\]]+\]:/.test(text);
+    return Boolean(text) && !isThematicBreak(text) && !/^\[[^\]]+\]:/.test(text);
+  }
+
+  function readSetextHeading(block, paragraph) {
+    if (block.closedContainer || block.literal) paragraph.length = 0;
+    // A lone "-" after paragraph text can be an underline instead of a list marker.
+    const level = paragraph.length ? setextLevel(block.text.slice(block.continuationOffset)) : 0;
+    if (level) return { level, paragraph: paragraph.splice(0) };
+    const paragraphText = isHeadingParagraph(block);
+    if (block.offset !== block.continuationOffset || !paragraphText) paragraph.length = 0;
+    if (paragraphText) paragraph.push(block);
+    return null;
   }
 
   function headingTarget(doc, line) {
@@ -925,28 +944,13 @@
     for (const block of blocks) {
       if (!block.literal && readImageLine(doc, block.line, [])) block.literal = true;
       if (block.line === line) current = block;
-      if (block.closedContainer || block.literal) paragraph.length = 0;
-      // Read continuations before new list markers: a lone "-" can underline a heading.
-      const underline = paragraph.length && /^ {0,3}(=+|-+)[ \t]*$/.exec(
-        block.text.slice(block.continuationOffset)
-      );
-      if (underline) {
-        if (current && paragraph[0].line <= line) {
-          return {
-            current,
-            paragraph,
-            delimiter: block,
-            level: underline[1][0] === '=' ? 1 : 2,
-            next: blocks.next().value,
-          };
-        }
-        paragraph.length = 0;
-      } else {
-        if (block.offset !== block.continuationOffset) paragraph.length = 0;
-        if (isHeadingParagraph(block)) paragraph.push(block);
-        else paragraph.length = 0;
+      const setext = readSetextHeading(block, paragraph);
+      if (setext && current && setext.paragraph[0].line <= line) {
+        return { current, ...setext, delimiter: block, next: blocks.next().value };
       }
-      if (current && (!paragraph.length || paragraph[0].line > line)) break;
+      if (current && (!paragraph.length || paragraph[0].line > line)) {
+        return { current, next: block.line === line ? blocks.next().value : undefined };
+      }
     }
     return { current };
   }
@@ -981,17 +985,29 @@
       toggleSetextHeading(doc, target, level);
       return;
     }
-    const block = target.current;
+    const { current: block, next } = target;
     if (block.literal) return;
     const heading = headingBounds(block.text, block.offset);
     const remove = heading.level === level;
     const prefix = remove ? '' : '#'.repeat(level) + ' ';
     cm.operation(() => {
+      if (remove && heading.end < heading.closing && next && !next.closedContainer &&
+          setextLevel(next.text.slice(next.continuationOffset))) {
+        // Keep the next line separate so it does not become a Setext underline.
+        const container = next.text.slice(0, next.continuationOffset).trimEnd();
+        doc.replaceRange(container + '\n', { line: next.line, ch: 0 });
+      }
       if (remove && heading.closing < block.text.length) {
         doc.replaceRange('', { line, ch: heading.closing }, { line, ch: block.text.length });
       }
       doc.replaceRange(prefix, { line, ch: heading.start }, { line, ch: heading.end });
     });
+  }
+
+  function commentEndAt(text, index) {
+    if (!text.startsWith('<!--', index)) return index;
+    const end = text.indexOf('-->', index + 4);
+    return end < 0 ? text.length : end + 3;
   }
 
   // Locate the URL separately so editing it preserves the label and optional title.
@@ -1001,6 +1017,13 @@
       if (text[i] === '\\') {
         i++;
         continue;
+      }
+      if (text[i] === '<') {
+        const end = commentEndAt(text, i);
+        if (end > i) {
+          i = end - 1;
+          continue;
+        }
       }
       if (text[i] === '`') {
         const ticks = /^`+/.exec(text.slice(i))[0];
@@ -1048,6 +1071,9 @@
     for (let i = 0; i < result.length; i++) {
       if (result[i] === '\\') {
         if (++i === result.length) result[i - 1] = '\\\\';
+      } else if (result[i] === '<') {
+        const end = commentEndAt(label, i);
+        if (end > i) i = end - 1;
       } else if (result[i] === '[') {
         open.push(i);
       } else if (result[i] === ']') {
@@ -1070,11 +1096,27 @@
     return escapeLinkLabel(result + text.slice(cursor));
   }
 
-  function linkRanges(doc, start, end, pictures) {
+  function* linkSections(blocks) {
+    let section = null;
+    for (const { line, text, linkBoundary } of blocks) {
+      if (linkBoundary || !text.trim()) {
+        if (section) yield section;
+        section = null;
+        continue;
+      }
+      section ??= { from: { line, ch: 0 } };
+      section.to = { line, ch: text.length };
+    }
+    if (section) yield section;
+  }
+
+  function linkRanges(blocks, start, end) {
     const ranges = [];
     let paragraph = null;
-    for (const { line, text, offset, literal, listItem } of markdownLines(doc, start.line, end.line)) {
-      if (literal || pictures.has(line) || !text.trim()) {
+    for (const { line, text, offset, linkBoundary, listItem } of blocks) {
+      if (line < start.line) continue;
+      if (line > end.line) break;
+      if (linkBoundary || !text.trim()) {
         paragraph = null;
         continue;
       }
@@ -1105,29 +1147,52 @@
     const doc = cm.getDoc();
     const start = doc.getCursor('start');
     const end = doc.getCursor('end');
-    const pictures = getImageLines(doc, scanInlineTags(doc), start.line, end.line);
     let first = start.line;
     let last = end.line;
     while (first > doc.firstLine() && doc.getLine(first - 1).trim()) first--;
     while (last < doc.lastLine() && doc.getLine(last + 1).trim()) last++;
-    const blockStart = { line: first, ch: 0 };
-    const offset = doc.indexFromPos(blockStart);
-    const block = doc.getRange(blockStart, { line: last, ch: doc.getLine(last).length });
-    const selectionStart = doc.indexFromPos(start) - offset;
-    const selectionEnd = doc.indexFromPos(end) - offset;
-    if (selectionStart === selectionEnd && pictures.has(start.line)) return;
-    for (const link of inlineLinks(block)) {
-      if (selectionStart >= link.end || selectionEnd < link.start) continue;
-      if (pictures.has(doc.posFromIndex(offset + link.start).line)) continue;
-      if (selectionStart >= link.start && selectionEnd <= link.end) {
-        doc.setSelection(doc.posFromIndex(offset + link.from), doc.posFromIndex(offset + link.to));
-        return;
-      }
-      // A partially selected link would leave broken Markdown outside the edit.
-      if (selectionEnd > link.start && (selectionStart > link.start || selectionEnd < link.end)) return;
+    const tagsByLine = scanInlineTags(doc);
+    const pictures = getImageLines(doc, tagsByLine, first, last);
+    const blocks = [...markdownLines(doc, first, last)];
+    const paragraph = [];
+    for (const block of blocks) {
+      block.literal ||= pictures.has(block.line);
+      const setext = readSetextHeading(block, paragraph);
+      block.linkBoundary = block.literal || Boolean(setext) ||
+        isThematicBreak(block.text.slice(block.continuationOffset));
     }
 
-    const ranges = selectionStart === selectionEnd ? [{ from: start, to: end }] : linkRanges(doc, start, end, pictures);
+    const selectionStart = doc.indexFromPos(start);
+    const selectionEnd = doc.indexFromPos(end);
+    const caret = selectionStart === selectionEnd;
+    if (caret && blocks[start.line - first].linkBoundary) return;
+    for (const tags of tagsByLine.values()) {
+      for (const tag of tags) {
+        if (!tag.inlineComment) continue;
+        const from = doc.indexFromPos(tag.from);
+        const to = doc.indexFromPos(tag.to);
+        if ((selectionStart > from && selectionStart < to) ||
+            (selectionEnd > from && selectionEnd < to) ||
+            (selectionStart === from && selectionEnd === to)) return;
+      }
+    }
+    for (const section of linkSections(blocks)) {
+      const offset = doc.indexFromPos(section.from);
+      if (selectionEnd < offset || selectionStart > doc.indexFromPos(section.to)) continue;
+      for (const link of inlineLinks(doc.getRange(section.from, section.to))) {
+        const linkStart = offset + link.start;
+        const linkEnd = offset + link.end;
+        if (selectionStart >= linkEnd || selectionEnd < linkStart) continue;
+        if (selectionStart >= linkStart && selectionEnd <= linkEnd) {
+          doc.setSelection(doc.posFromIndex(offset + link.from), doc.posFromIndex(offset + link.to));
+          return;
+        }
+        // A partially selected link would leave broken Markdown outside the edit.
+        if (selectionEnd > linkStart && (selectionStart > linkStart || selectionEnd < linkEnd)) return;
+      }
+    }
+
+    const ranges = caret ? [{ from: start, to: end }] : linkRanges(blocks, start, end);
     if (!ranges.length) return;
     const destination = 'https://';
     const urlStarts = [];
@@ -1136,7 +1201,7 @@
     for (const range of ranges) {
       const label = linkLabel(doc.getRange(range.from, range.to)) || '링크';
       replacement += doc.getRange(cursor, range.from) + '[' + label + '](';
-      urlStarts.push(offset + selectionStart + replacement.length);
+      urlStarts.push(selectionStart + replacement.length);
       replacement += destination + ')';
       cursor = range.to;
     }
