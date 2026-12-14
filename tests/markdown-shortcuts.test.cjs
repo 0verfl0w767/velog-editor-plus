@@ -1,0 +1,246 @@
+// 실제 CodeMirror 선택 영역과 마크다운 렌더링으로 단축키 회귀를 검사한다.
+// npm install --no-save --package-lock=false playwright@1.56.1 codemirror@5.65.16 markdown-it@14.1.0
+// node --test tests/markdown-shortcuts.test.cjs (Google Chrome 필요)
+const { after, before, describe, test } = require('node:test');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const { chromium } = require('playwright');
+const md = require('markdown-it')({ html: true });
+
+let browser;
+before(async () => {
+  browser = await chromium.launch({ channel: 'chrome' });
+});
+after(async () => browser?.close());
+
+for (const platform of ['MacIntel', 'Win32']) {
+  describe(platform, () => runShortcuts(platform));
+}
+
+function runShortcuts(platform) {
+  const mac = platform === 'MacIntel';
+  const mod = mac ? 'Meta+' : 'Control+';
+  const headingKeys = mac ? 'Control+Alt+Digit' : 'Alt+Shift+Digit';
+  const photoUrl = 'https://example.test/velog-photo.png';
+  const photo = '![테스트 사진](' + photoUrl + ')';
+  let page;
+  before(async () => {
+    page = await browser.newPage();
+    await page.route(photoUrl, route => route.fulfill({
+      contentType: 'image/png',
+      body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jH1sAAAAASUVORK5CYII=', 'base64'),
+    }));
+    await page.setContent('<div id="toolbar"></div><div id="editor"></div>');
+    await page.addScriptTag({ path: require.resolve('codemirror') });
+    await page.evaluate(platform => {
+      Object.defineProperty(navigator, 'platform', { value: platform });
+      window.cm = CodeMirror(document.querySelector('#editor'));
+    }, platform);
+    for (const file of ['page-bridge.js', 'content.js']) {
+      await page.addScriptTag({ path: path.join(__dirname, '../src', file) });
+    }
+  });
+  after(async () => page?.close());
+
+  async function select(text, start = 0, end = text.length) {
+    await page.evaluate(([text, start, end]) => {
+      cm.setValue(text);
+      cm.focus();
+      cm.setSelection(cm.posFromIndex(start), cm.posFromIndex(end));
+      cm.clearHistory();
+    }, [text, start, end]);
+  }
+
+  async function heading(text, line, level = 2) {
+    await select(text, 0, 0);
+    await page.evaluate(line => cm.setCursor({ line, ch: 0 }), line);
+    await page.keyboard.press(headingKeys + level);
+    return page.evaluate(() => cm.getValue());
+  }
+
+  for (const block of [
+    '- ```js\n  code\n  ```',
+    '> ~~~\n> code\n> ~~~',
+    '1. > ````js\n   > ```\n   > ````',
+    '> - ~~~\n>   code\n>   ~~~~',
+    '- 항목\n  ```\n  code\n  ```',
+    '~~~js\n<!--\n~~~',
+    '<!--\n~~~\n-->',
+  ]) {
+    test('코드·주석 보호 및 직후 문단 전환: ' + block.split('\n')[0], async () => {
+      const source = block + '\n\n본문';
+      const lines = block.split('\n');
+      for (let i = block.startsWith('- 항목') ? 1 : 0; i < lines.length; i++) {
+        assert.equal(await heading(source, i), source);
+      }
+      const result = await heading(source, lines.length + 1);
+      assert.equal(result, block + '\n\n## 본문');
+      assert.match(md.render(result), /<h2>본문<\/h2>/);
+    });
+  }
+
+  test('목록과 인용문이 끝나면 닫히지 않은 코드 블록도 끝난다', async () => {
+    for (const block of ['- ~~~\n  code', '> ```\n> code']) {
+      assert.equal(await heading(block + '\n본문', 2), block + '\n## 본문');
+    }
+  });
+
+  test('소제목 해제 시 닫는 기호만 제거하고 본문의 #을 보존한다', async () => {
+    assert.equal(await heading('## 제목 ##', 0), '제목');
+    assert.equal(await heading('  ## C# ###  ', 0), '  C#');
+    assert.equal(await heading('## 제목##', 0), '제목##');
+    assert.equal(await heading('## 제목 \\#', 0), '제목 \\#');
+    assert.equal(await heading('## 제목 ##', 0, 3), '### 제목 ##');
+  });
+
+  test('HTML 원문 블록에서 소제목 단축키를 막고 블록 뒤 문단은 편집한다', async () => {
+    for (const block of [
+      '<pre>\nconst n = 1;\n~~~\n</pre>',
+      '> <PRE class="example">\n> ~~~\n> </PRE>',
+      '- <textarea>\n  ~~~\n  </textarea>',
+      '<pre>예시</pre>',
+    ]) {
+      const source = block + '\n본문';
+      const lineCount = block.split('\n').length;
+      for (let line = 0; line < lineCount; line++) {
+        assert.equal(await heading(source, line), source);
+      }
+      const result = await heading(source, lineCount);
+      assert.equal(result, block + '\n## 본문');
+      assert.match(md.render(result), /<h2>본문<\/h2>/);
+    }
+  });
+
+  test('밑줄형 소제목 해제 시 제목과 밑줄이 있던 줄을 같은 단축키로 처리한다', async () => {
+    const source = '제목\n---\n\n뒤 문장';
+    assert.equal(await heading(source, 0), '제목\n\n뒤 문장');
+    const removed = await heading(source, 1);
+    assert.equal(removed, '제목\n\n뒤 문장');
+    assert.equal(md.render(removed), '<p>제목</p>\n<p>뒤 문장</p>\n');
+    await page.evaluate(() => cm.undo());
+    assert.equal(await page.evaluate(() => cm.getValue()), source);
+    assert.equal(await heading('제목\n-\n뒤 문장', 1), '제목\n\n뒤 문장');
+    assert.equal(await heading('> - 제목\n>   ---', 1), '> - 제목');
+    const quote = await heading('> 제목\n> ---\n뒤 문장', 0);
+    assert.equal(md.render(quote), '<blockquote>\n<p>제목</p>\n</blockquote>\n<p>뒤 문장</p>\n');
+    assert.equal(await heading('제목\n\n---', 0), '## 제목\n\n---');
+  });
+
+  test('밑줄형 소제목의 수준을 바꾸면 밑줄과 원래 구조를 정리한다', async () => {
+    assert.equal(await heading('제목\n===\n\n본문', 0), '## 제목\n\n본문');
+    const result = await heading('> - 첫 줄\n>   둘째 줄 #\n>   ---', 1, 3);
+    assert.equal(result, '> - ### 첫 줄 둘째 줄 \\#');
+    assert.match(md.render(result), /<h3>첫 줄 둘째 줄 #<\/h3>/);
+  });
+
+  async function link(text, start, end) {
+    await select(text, start, end);
+    await page.keyboard.press(mod + 'k');
+    await page.keyboard.insertText('https://new.test');
+    return page.evaluate(() => cm.getValue());
+  }
+
+  test('사진이 포함된 선택에서 글자 서식과 링크는 본문에만 적용된다', async () => {
+    const source = '앞 문장\n\n' + photo + '\n\n뒤 문장';
+    await select(source);
+    await page.keyboard.press(mod + 'b');
+    assert.equal(await page.evaluate(() => cm.getValue()), '**앞 문장**\n\n' + photo + '\n\n**뒤 문장**');
+    await page.keyboard.press(mod + 'b');
+    assert.equal(await page.evaluate(() => cm.getValue()), source);
+    assert.equal(await link(source), '[앞 문장](https://new.test)\n\n' + photo + '\n\n[뒤 문장](https://new.test)');
+    assert.equal(await heading(source, 2), source);
+  });
+
+  test('코드 예시의 사진을 건드리지 않고 일반 사진의 너비·비율·설명을 저장한다', async () => {
+    const example = '<pre>\n' + photo + '\n</pre>\n\n<!--\n' + photo + '\n-->';
+    await select(example + '\n\n' + photo);
+    const edit = page.getByRole('button', { name: '이미지 편집 · 테스트 사진' });
+    await edit.waitFor();
+    assert.equal(await edit.count(), 1);
+    await edit.dispatchEvent('click');
+    const panel = page.locator('.veb-image-popover');
+    await panel.getByRole('button', { name: '50%', exact: true }).click();
+    await panel.getByRole('button', { name: '1:2', exact: true }).click();
+    await panel.getByRole('textbox', { name: '사진 설명' }).fill('편집한 사진');
+    await panel.getByRole('button', { name: '적용', exact: true }).click();
+    const result = await page.evaluate(() => cm.getValue());
+    assert.ok(result.startsWith(example + '\n\n'));
+    assert.ok(result.includes('veb-image-ratio-1-2'));
+    assert.ok(result.includes('src="' + photoUrl + '"'));
+    assert.ok(result.includes('width="50%"'));
+    assert.ok(result.includes('>편집한 사진</p>'));
+  });
+
+  test('기존 링크를 포함한 문구를 새 링크로 바꿔도 문법이 노출되지 않는다', async () => {
+    const source = '앞 [기존 링크](https://example.com/old) 뒤';
+    const result = await link(source);
+    assert.equal(result, '[앞 기존 링크 뒤](https://new.test)');
+    assert.equal(md.renderInline(result), '<a href="https://new.test">앞 기존 링크 뒤</a>');
+    assert.equal(await link('[**첫째**](a_(b))와 [둘째](c "제목")'), '[**첫째**와 둘째](https://new.test)');
+    assert.equal(await link(source, 4, 4), '앞 [기존 링크](https://new.test) 뒤');
+  });
+
+  test('목록 기호와 빈 줄을 보존하고 한 번의 입력으로 각 항목에 링크를 적용한다', async () => {
+    for (const gap of ['\n\n', '\n', '\n  \n']) {
+      const result = await link('- 첫 항목' + gap + '- 둘째 항목');
+      assert.equal(result, '- [첫 항목](https://new.test)' + gap + '- [둘째 항목](https://new.test)');
+      assert.equal(md.render(result).match(/<li>/g).length, 2);
+    }
+    const nested = await link('> 1. 항목\n> 2. 다음');
+    assert.equal(nested, '> 1. [항목](https://new.test)\n> 2. [다음](https://new.test)');
+  });
+
+  test('일반 줄바꿈, 문단, 부분 선택 및 실행 취소', async () => {
+    const source = '첫 줄\n둘째 줄\n\n마지막';
+    assert.equal(await link(source), '[첫 줄\n둘째 줄](https://new.test)\n\n[마지막](https://new.test)');
+    await page.evaluate(() => { cm.undo(); cm.undo(); });
+    assert.equal(await page.evaluate(() => cm.getValue()), source);
+    assert.equal(await link('- 앞 뒤', 2, 3), '- [앞](https://new.test) 뒤');
+  });
+
+  test('인용문과 목록에서 소제목 토글은 컨테이너 기호를 유지한다', async () => {
+    assert.equal(await heading('> - ## 제목 ##', 0), '> - 제목');
+    assert.equal(await heading('> - 제목', 0), '> - ## 제목');
+    assert.equal(await heading('### 제목 ###', 0, 3), '제목');
+    await page.evaluate(() => cm.undo());
+    assert.equal(await page.evaluate(() => cm.getValue()), '### 제목 ###');
+  });
+
+  test('주석과 코드 블록은 서로의 종료 기호를 해석하지 않는다', async () => {
+    const text = '<!--\n```js\n\n~~~\n-->\n본문';
+    assert.equal(await heading(text, 5), text.replace('본문', '## 본문'));
+    assert.equal(await heading('> ~~~\n> <!--\n> ~~~\n본문', 3), '> ~~~\n> <!--\n> ~~~\n## 본문');
+  });
+
+  test('여러 블록을 선택해도 체크박스·소제목·코드의 구조가 유지된다', async () => {
+    const source = '## 제목 ##\n\n- [x] 첫째\n- [ ] 둘째\n\n~~~\ncode\n~~~';
+    const expected = '## [제목](https://new.test) ##\n\n- [x] [첫째](https://new.test)\n- [ ] [둘째](https://new.test)\n\n~~~\ncode\n~~~';
+    assert.equal(await link(source), expected);
+    await page.evaluate(() => { cm.undo(); cm.undo(); });
+    assert.equal(await page.evaluate(() => cm.getValue()), source);
+  });
+
+  test('기존 링크의 한쪽 경계만 걸치면 문법을 분리하지 않는다', async () => {
+    const source = '앞 [기존](old) 뒤';
+    for (const [start, end] of [[0, 4], [4, source.length]]) {
+      await select(source, start, end);
+      await page.keyboard.press(mod + 'k');
+      assert.equal(await page.evaluate(() => cm.getValue()), source);
+    }
+  });
+
+  test('코드와 이미지에 포함된 대괄호는 기존 링크로 해석하지 않는다', async () => {
+    const source = '앞 `[예시](code)` ![그림](image.png) 뒤';
+    assert.equal(await link(source), '[' + source + '](https://new.test)');
+  });
+
+  test('여러 기울임 구간은 전체 토글 후에도 별표가 드러나지 않는다', async () => {
+    const source = '*앞* + *뒤*';
+    await select(source);
+    await page.keyboard.press(mod + 'i');
+    const result = await page.evaluate(() => cm.getValue());
+    assert.equal(md.renderInline(result), '<em><em>앞</em> + <em>뒤</em></em>');
+    await page.keyboard.press(mod + 'i');
+    assert.equal(await page.evaluate(() => cm.getValue()), source);
+  });
+}

@@ -256,10 +256,75 @@
     };
   }
 
-  function htmlBlockEnd(text) {
-    if (/^ {0,3}<!--/.test(text)) return /-->/;
-    const match = /^ {0,3}<(pre|script|style|textarea)(?=[\s/>]|$)/i.exec(text);
-    return match ? new RegExp('</' + match[1] + '\\s*>', 'i') : null;
+  // Follow list indentation and quote markers before interpreting block syntax.
+  // Leaving a container also ends its fenced code or literal HTML.
+  function* markdownLines(doc, firstLine = doc.firstLine(), lastLine = doc.lastLine()) {
+    const containers = []; // Zero for a quote, indentation width for a list item.
+    const rawOpening = /^ {0,3}<(?:pre|script|style|textarea)(?=[ \t>]|$)/i;
+    const rawClosing = /<\/(?:pre|script|style|textarea)>/i;
+    let fence = '';
+    let htmlEnd = null;
+    for (let line = doc.firstLine(); line <= lastLine; line++) {
+      const text = doc.getLine(line);
+      let offset = 0;
+      let depth = 0;
+      for (const width of containers) {
+        const rest = text.slice(offset);
+        if (width === 0) {
+          const quote = /^ {0,3}>[ \t]?/.exec(rest);
+          if (!quote) break;
+          offset += quote[0].length;
+        } else if (rest.startsWith(' '.repeat(width))) {
+          offset += width;
+        } else if (rest.startsWith('\t')) {
+          offset++;
+        } else if (rest.trim()) {
+          break;
+        }
+        depth++;
+      }
+      const closedContainer = depth !== containers.length;
+      if (closedContainer) {
+        containers.length = depth;
+        fence = '';
+        htmlEnd = null;
+      }
+
+      const continuationOffset = offset;
+      let listItem = false;
+      if (!fence && !htmlEnd) {
+        while (offset < text.length) {
+          const marker = /^ {0,3}(?:>[ \t]?|(?:[-+*]|\d{1,9}[.)])(?:[ \t]{1,4}(?![ \t])|[ \t]|$))/.exec(text.slice(offset));
+          if (!marker) break;
+          listItem = !marker[0].includes('>');
+          containers.push(listItem ? marker[0].length : 0);
+          offset += marker[0].length;
+        }
+      }
+
+      const content = text.slice(offset);
+      let literal = true;
+      if (fence) {
+        const delimiter = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(content);
+        if (delimiter?.[1].startsWith(fence)) fence = '';
+      } else if (htmlEnd) {
+        if (htmlEnd.test(content)) htmlEnd = null;
+      } else if (/^ {0,3}<!--/.test(content)) {
+        if (!content.includes('-->', content.indexOf('<!--') + 4)) htmlEnd = /-->/;
+      } else if (rawOpening.test(content)) {
+        if (!rawClosing.test(content)) htmlEnd = rawClosing;
+      } else {
+        const opener = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(content);
+        if (opener && (opener[1][0] === '~' || !opener[2].includes('`'))) {
+          fence = opener[1];
+        } else {
+          literal = /^(?: {4}|\t)\s*\S/.test(content);
+        }
+      }
+      if (line >= firstLine) {
+        yield { line, text, offset, literal, listItem, continuationOffset, closedContainer };
+      }
+    }
   }
 
   function scanInlineTags(doc) {
@@ -268,10 +333,7 @@
     const firstLine = doc.firstLine();
     const lastLine = doc.lastLine();
     let blockStart = firstLine;
-    let fence = '';
-    let fenceStart = firstLine;
-    let literalEnd = null;
-    let literalStart = firstLine;
+    let literalStart = null;
 
     function addTag(tag) {
       const line = tag.from.line;
@@ -349,46 +411,27 @@
       }
     }
 
-    for (let line = firstLine; line <= lastLine; line++) {
-      const text = doc.getLine(line);
-      if (!fence && !literalEnd) {
-        literalEnd = htmlBlockEnd(text);
-        if (literalEnd) {
+    for (const { line, text, literal } of markdownLines(doc)) {
+      if (literal) {
+        if (literalStart === null) {
           scanBlock(line - 1);
           openTags.length = 0;
           literalStart = line;
         }
-      }
-      if (literalEnd) {
-        if (literalEnd.test(text)) {
-          excludeBlock(literalStart, line);
-          literalEnd = null;
-        }
         blockStart = line + 1;
         continue;
       }
-
-      const delimiter = /^\s*(`{3,}|~{3,})(.*)$/.exec(text);
-      const startsFence = delimiter && (delimiter[1][0] === '~' || !delimiter[2].includes('`'));
-      if (fence || startsFence) {
-        if (!fence) {
-          scanBlock(line - 1);
-          openTags.length = 0;
-          fence = delimiter[1];
-          fenceStart = line;
-        } else if (delimiter && delimiter[1].startsWith(fence) && !delimiter[2].trim()) {
-          excludeBlock(fenceStart, line);
-          fence = '';
-        }
-        blockStart = line + 1;
-      } else if (!text.trim()) {
+      if (literalStart !== null) {
+        excludeBlock(literalStart, line - 1);
+        literalStart = null;
+      }
+      if (!text.trim()) {
         scanBlock(line - 1);
         excludeBlock(line, line, true);
         blockStart = line + 1;
       }
     }
-    if (literalEnd) excludeBlock(literalStart, lastLine);
-    else if (fence) excludeBlock(fenceStart, lastLine);
+    if (literalStart !== null) excludeBlock(literalStart, lastLine);
     else scanBlock(lastLine);
     return lines;
   }
@@ -617,15 +660,15 @@
     return a.from.line - b.from.line || a.from.ch - b.from.ch;
   }
 
-  function applyInlineChanges(doc, changes) {
+  function applyInlineChanges(doc, changes, includeMarkers = false) {
     if (!changes.length) return;
     let selectionStart;
     let selectionEnd;
     let offset = 0;
     for (const change of changes) {
-      const start = change.from + offset + change.contentOffset;
-      selectionStart ??= start;
-      selectionEnd = start + change.contentLength;
+      const start = change.from + offset;
+      selectionStart ??= start + (includeMarkers ? 0 : change.contentOffset);
+      selectionEnd = start + (includeMarkers ? change.replacement.length : change.contentOffset + change.contentLength);
       offset += change.replacement.length - (change.to - change.from);
     }
     for (let index = changes.length - 1; index >= 0; index--) {
@@ -716,21 +759,26 @@
     return { from, to, replacement: opening + text + closing, contentOffset: opening.length, contentLength: text.length };
   }
 
-  function wrapOutsidePhotos(doc, start, end, options, tagsByLine, photoBlocks) {
+  function inlineRangesOutsidePhotos(doc, start, end, tagsByLine, photoBlocks) {
     const boundaries = Array.from(tagsByLine.values()).flat().filter(tag =>
       tag.paragraphBreak || (tag.literal && tag.from.line < tag.to.line)
     );
     boundaries.push(...photoBlocks);
     boundaries.sort(compareTagPositions);
-    const ranges = splitSelectionAtTags(doc, boundaries, [], start, end);
-    const changes = [];
-    for (const range of ranges) {
+    return splitSelectionAtTags(doc, boundaries, [], start, end).flatMap(range => {
       const text = doc.getRange(doc.posFromIndex(range.start), doc.posFromIndex(range.end));
       const trimmed = text.trim();
-      if (!trimmed) continue;
+      if (!trimmed) return [];
       const from = range.start + text.length - text.trimStart().length;
-      changes.push(inlineWrapChange(doc, doc.posFromIndex(from), doc.posFromIndex(from + trimmed.length), options, true));
-    }
+      return [{ start: from, end: from + trimmed.length }];
+    });
+  }
+
+  function wrapOutsidePhotos(doc, start, end, options, tagsByLine, photoBlocks) {
+    const ranges = inlineRangesOutsidePhotos(doc, start, end, tagsByLine, photoBlocks);
+    const changes = ranges.map(range =>
+      inlineWrapChange(doc, doc.posFromIndex(range.start), doc.posFromIndex(range.end), options, true)
+    );
     applyInlineChanges(doc, changes);
   }
 
@@ -764,6 +812,342 @@
 
     refreshCleanViewMarkers(cm);
     cm.focus();
+  }
+
+  function codeSpanMarkers(text) {
+    let width = 1;
+    for (const run of text.matchAll(/`+/g)) width = Math.max(width, run[0].length + 1);
+    const fence = '`'.repeat(width);
+    const pad = /^`|`$/.test(text) || (/^ .* $/s.test(text) && /[^ ]/.test(text));
+    return pad ? [fence + ' ', ' ' + fence] : [fence, fence];
+  }
+
+  function toggleMarkdown(cm, format) {
+    const doc = cm.getDoc();
+    const from = doc.getCursor('start');
+    const to = doc.getCursor('end');
+    if (!doc.getRange(from, to)) return;
+    const start = doc.indexFromPos(from);
+    const end = doc.indexFromPos(to);
+    const tagsByLine = scanInlineTags(doc);
+    const pictures = getImageLines(doc, tagsByLine, from.line, to.line);
+    const photoBlocks = Array.from(pictures.keys(), line => blockRange(doc, line, line));
+    const ranges = photoBlocks.length
+      ? inlineRangesOutsidePhotos(doc, start, end, tagsByLine, photoBlocks)
+      : [{ start, end }];
+    const changes = ranges.map(range => markdownToggleChange(doc, range, format)).filter(Boolean);
+    if (!changes.length) return;
+    // Keep both outer markers in a selection that will be split around photos again.
+    cm.operation(() => applyInlineChanges(doc, changes, changes.length > 1));
+    cm.focus();
+  }
+
+  function markdownToggleChange(doc, range, format) {
+    const selected = doc.getRange(doc.posFromIndex(range.start), doc.posFromIndex(range.end));
+    const code = format === 'code';
+    const markers = { bold: '**', italic: '*', strike: '~~' };
+    if (!code && !Object.hasOwn(markers, format)) return;
+    const text = code ? selected : selected.trim();
+    if (!text) return;
+    const start = range.start + selected.indexOf(text);
+    const end = start + text.length;
+    let from = start;
+    let to = end;
+    let inner = text;
+    let [opening, closing] = code ? codeSpanMarkers(text) : [markers[format], markers[format]];
+    const startPos = doc.posFromIndex(start);
+    const endPos = doc.posFromIndex(end);
+    const before = doc.getLine(startPos.line).slice(0, startPos.ch);
+    const after = doc.getLine(endPos.line).slice(endPos.ch);
+    const candidates = [[opening, closing]];
+    if (format === 'italic') candidates.push(['_', '_']);
+
+    // Prefer an outer pair to delimiters that belong to the selected text itself.
+    const outer = candidates.find(([left, right]) => {
+      if (!before.endsWith(left) || !after.startsWith(right)) return false;
+      if (format === 'italic') {
+        const beforeRun = before.match(left === '*' ? /\*+$/ : /_+$/)[0].length;
+        const afterRun = after.match(left === '*' ? /^\*+/ : /^_+/)[0].length;
+        return beforeRun % 2 === 1 && afterRun % 2 === 1;
+      }
+      return true;
+    });
+    if (outer) {
+      from -= outer[0].length;
+      to += outer[1].length;
+      opening = closing = '';
+    } else {
+      const pair = code ? text.match(/^(`+)(?!`)([\s\S]+?)(?<!`)\1$/) : null;
+      const enclosed = !code && candidates.find(([left, right]) => {
+        if (text.length <= left.length + right.length || !text.startsWith(left) || !text.endsWith(right)) {
+          return false;
+        }
+        if (format !== 'italic') return true;
+        if (text.startsWith(left + left) || text.endsWith(right + right)) return false;
+        // Two separate spans, e.g. *a* + *b*, do not share an outer pair.
+        const innerMarks = left === '*' ? /(?<![\\*])\*(?!\*)/g : /(?<![\\_])_(?!_)/g;
+        return (text.slice(1, -1).match(innerMarks) || []).length < 2;
+      });
+      if (pair || enclosed) {
+        inner = pair ? pair[2] : text.slice(enclosed[0].length, -enclosed[1].length);
+        if (pair && /^ .* $/s.test(inner) && /[^ ]/.test(inner)) inner = inner.slice(1, -1);
+        opening = closing = '';
+      } else if (format === 'italic' && /^\*(?!\*)[\s\S]*(?<!\*)\*$/.test(text)) {
+        opening = closing = '_';
+      }
+    }
+    return { from, to, replacement: opening + inner + closing, contentOffset: opening.length, contentLength: inner.length };
+  }
+
+  function headingBounds(text, offset) {
+    const content = text.slice(offset);
+    const [, indent, hashes, space] = /^( {0,3})(?:(#{1,6})([ \t]+|$))?/.exec(content);
+    const start = offset + indent.length;
+    if (!hashes) return { start, end: start, level: 0, closing: text.length };
+    const end = start + hashes.length + space.length;
+    // A closing hash sequence requires whitespace. C# and escaped hashes are text.
+    const suffix = /[ \t]+#+[ \t]*$/.exec(content);
+    const closing = suffix ? Math.max(end, offset + suffix.index) : text.length;
+    return { start, end, level: hashes.length, closing };
+  }
+
+  function isHeadingParagraph(block) {
+    if (block.literal || headingBounds(block.text, block.offset).level) return false;
+    const text = block.text.slice(block.offset).trim();
+    return Boolean(text) && !/^(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$/.test(text) &&
+      !/^\[[^\]]+\]:/.test(text);
+  }
+
+  function headingTarget(doc, line) {
+    const blocks = markdownLines(doc);
+    const paragraph = [];
+    let current;
+    for (const block of blocks) {
+      if (!block.literal && readImageLine(doc, block.line, [])) block.literal = true;
+      if (block.line === line) current = block;
+      if (block.closedContainer || block.literal) paragraph.length = 0;
+      // Read continuations before new list markers: a lone "-" can underline a heading.
+      const underline = paragraph.length && /^ {0,3}(=+|-+)[ \t]*$/.exec(
+        block.text.slice(block.continuationOffset)
+      );
+      if (underline) {
+        if (current && paragraph[0].line <= line) {
+          return {
+            current,
+            paragraph,
+            delimiter: block,
+            level: underline[1][0] === '=' ? 1 : 2,
+            next: blocks.next().value,
+          };
+        }
+        paragraph.length = 0;
+      } else {
+        if (block.offset !== block.continuationOffset) paragraph.length = 0;
+        if (isHeadingParagraph(block)) paragraph.push(block);
+        else paragraph.length = 0;
+      }
+      if (current && (!paragraph.length || paragraph[0].line > line)) break;
+    }
+    return { current };
+  }
+
+  function toggleSetextHeading(doc, target, level) {
+    const { paragraph, delimiter, next } = target;
+    const end = { line: delimiter.line, ch: delimiter.text.length };
+    if (target.level === level) {
+      const last = paragraph.at(-1);
+      const joinsNextParagraph = next && next.offset === next.continuationOffset &&
+        isHeadingParagraph(next);
+      const separator = joinsNextParagraph
+        ? '\n' + delimiter.text.slice(0, delimiter.continuationOffset).trimEnd()
+        : '';
+      doc.replaceRange(separator, { line: last.line, ch: last.text.length }, end);
+      return;
+    }
+
+    const first = paragraph[0];
+    const { start } = headingBounds(first.text, first.offset);
+    const label = paragraph.map(({ text, offset }) => text.slice(offset).trim()).join(' ')
+      .replace(/([ \t]+)(#+)$/, '$1\\$2');
+    doc.replaceRange('#'.repeat(level) + ' ' + label, { line: first.line, ch: start }, end);
+  }
+
+  function toggleHeading(cm, level) {
+    if (![2, 3, 4].includes(level)) return;
+    const doc = cm.getDoc();
+    const line = doc.getCursor().line;
+    const target = headingTarget(doc, line);
+    if (target.delimiter) {
+      toggleSetextHeading(doc, target, level);
+      return;
+    }
+    const block = target.current;
+    if (block.literal) return;
+    const heading = headingBounds(block.text, block.offset);
+    const remove = heading.level === level;
+    const prefix = remove ? '' : '#'.repeat(level) + ' ';
+    cm.operation(() => {
+      if (remove && heading.closing < block.text.length) {
+        doc.replaceRange('', { line, ch: heading.closing }, { line, ch: block.text.length });
+      }
+      doc.replaceRange(prefix, { line, ch: heading.start }, { line, ch: heading.end });
+    });
+  }
+
+  // Locate the URL separately so editing it preserves the label and optional title.
+  function* inlineLinks(text) {
+    const brackets = [];
+    for (let i = 0; i < text.length; i++) {
+      if (text[i] === '\\') {
+        i++;
+        continue;
+      }
+      if (text[i] === '`') {
+        const ticks = /^`+/.exec(text.slice(i))[0];
+        const closer = new RegExp('(?<!`)' + ticks + '(?!`)', 'g');
+        closer.lastIndex = i + ticks.length;
+        i = closer.test(text) ? closer.lastIndex - 1 : i + ticks.length - 1;
+        continue;
+      }
+      if (text[i] === '[') brackets.push(i);
+      if (text[i] !== ']' || !brackets.length) continue;
+      const opening = brackets.pop();
+      if (text[i + 1] !== '(' || text[opening - 1] === '!') continue;
+
+      let pos = i + 2;
+      while (/[ \t]/.test(text.charAt(pos)) && pos < text.length) pos++;
+      const angle = text[pos] === '<';
+      const from = angle ? ++pos : pos;
+      let depth = 0;
+      while (pos < text.length) {
+        const ch = text[pos];
+        if (ch === '\\' && pos + 1 < text.length) {
+          pos += 2;
+          continue;
+        }
+        if (angle ? ch === '>' : /\s/.test(ch) || (ch === ')' && !depth)) break;
+        if (ch === '(') depth++;
+        if (ch === ')') depth--;
+        pos++;
+      }
+      const to = pos;
+      if (angle && text[pos++] !== '>') continue;
+      const closing = /^(?:[ \t]+(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:\\.|[^)\\])*\)))?[ \t]*\)/.exec(text.slice(pos));
+      if (!closing) continue;
+      const end = pos + closing[0].length;
+      yield { start: opening, labelEnd: i, end, from, to };
+      i = end - 1;
+      brackets.length = 0;
+    }
+  }
+
+  function escapeLinkLabel(label) {
+    // Preserve existing escapes and balanced brackets, including inline formatting.
+    const result = label.split('');
+    const open = [];
+    for (let i = 0; i < result.length; i++) {
+      if (result[i] === '\\') {
+        if (++i === result.length) result[i - 1] = '\\\\';
+      } else if (result[i] === '[') {
+        open.push(i);
+      } else if (result[i] === ']') {
+        if (open.length) open.pop();
+        else result[i] = '\\]';
+      }
+    }
+    for (const i of open) result[i] = '\\[';
+    return result.join('');
+  }
+
+  function linkLabel(text) {
+    // A link cannot contain another link. Retain the visible, formatted label.
+    let result = '';
+    let cursor = 0;
+    for (const link of inlineLinks(text)) {
+      result += text.slice(cursor, link.start) + text.slice(link.start + 1, link.labelEnd);
+      cursor = link.end;
+    }
+    return escapeLinkLabel(result + text.slice(cursor));
+  }
+
+  function linkRanges(doc, start, end, pictures) {
+    const ranges = [];
+    let paragraph = null;
+    for (const { line, text, offset, literal, listItem } of markdownLines(doc, start.line, end.line)) {
+      if (literal || pictures.has(line) || !text.trim()) {
+        paragraph = null;
+        continue;
+      }
+      const heading = headingBounds(text, offset);
+      const task = listItem && /^\[[ xX]\][ \t]+/.exec(text.slice(offset));
+      const contentStart = task ? offset + task[0].length : heading.end;
+      const from = Math.max(line === start.line ? start.ch : 0, contentStart);
+      const to = Math.min(line === end.line ? end.ch : text.length, heading.closing);
+      const part = text.slice(from, to);
+      if (!part.trim()) {
+        paragraph = null;
+        continue;
+      }
+      const finish = { line, ch: from + part.trimEnd().length };
+      if (paragraph && !offset && !heading.level) {
+        paragraph.to = finish;
+      } else {
+        const ch = from + part.length - part.trimStart().length;
+        paragraph = { from: { line, ch }, to: finish };
+        ranges.push(paragraph);
+      }
+      if (heading.level) paragraph = null;
+    }
+    return ranges;
+  }
+
+  function editLink(cm) {
+    const doc = cm.getDoc();
+    const start = doc.getCursor('start');
+    const end = doc.getCursor('end');
+    const pictures = getImageLines(doc, scanInlineTags(doc), start.line, end.line);
+    let first = start.line;
+    let last = end.line;
+    while (first > doc.firstLine() && doc.getLine(first - 1).trim()) first--;
+    while (last < doc.lastLine() && doc.getLine(last + 1).trim()) last++;
+    const blockStart = { line: first, ch: 0 };
+    const offset = doc.indexFromPos(blockStart);
+    const block = doc.getRange(blockStart, { line: last, ch: doc.getLine(last).length });
+    const selectionStart = doc.indexFromPos(start) - offset;
+    const selectionEnd = doc.indexFromPos(end) - offset;
+    if (selectionStart === selectionEnd && pictures.has(start.line)) return;
+    for (const link of inlineLinks(block)) {
+      if (selectionStart >= link.end || selectionEnd < link.start) continue;
+      if (pictures.has(doc.posFromIndex(offset + link.start).line)) continue;
+      if (selectionStart >= link.start && selectionEnd <= link.end) {
+        doc.setSelection(doc.posFromIndex(offset + link.from), doc.posFromIndex(offset + link.to));
+        return;
+      }
+      // A partially selected link would leave broken Markdown outside the edit.
+      if (selectionEnd > link.start && (selectionStart > link.start || selectionEnd < link.end)) return;
+    }
+
+    const ranges = selectionStart === selectionEnd ? [{ from: start, to: end }] : linkRanges(doc, start, end, pictures);
+    if (!ranges.length) return;
+    const destination = 'https://';
+    const urlStarts = [];
+    let replacement = '';
+    let cursor = start;
+    for (const range of ranges) {
+      const label = linkLabel(doc.getRange(range.from, range.to)) || '링크';
+      replacement += doc.getRange(cursor, range.from) + '[' + label + '](';
+      urlStarts.push(offset + selectionStart + replacement.length);
+      replacement += destination + ')';
+      cursor = range.to;
+    }
+    replacement += doc.getRange(cursor, end);
+    cm.operation(() => {
+      doc.replaceRange(replacement, start, end);
+      doc.setSelections(urlStarts.map(index => ({
+        anchor: doc.posFromIndex(index),
+        head: doc.posFromIndex(index + destination.length),
+      })));
+    });
   }
 
   function handleInsertBlock(cm, params) {
@@ -1039,6 +1423,21 @@
         case 'wrapInline':
           handleWrapInline(cm, params);
           response = { ok: true, ...buildState(cm, true) };
+          break;
+
+        case 'toggleMarkdown':
+          toggleMarkdown(cm, params.format);
+          response = { ok: true };
+          break;
+
+        case 'toggleHeading':
+          toggleHeading(cm, params.level);
+          response = { ok: true };
+          break;
+
+        case 'editLink':
+          editLink(cm);
+          response = { ok: true };
           break;
 
         case 'insertBlock':
