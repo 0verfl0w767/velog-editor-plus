@@ -21,9 +21,15 @@ function runShortcuts(platform) {
   const mac = platform === 'MacIntel';
   const mod = mac ? 'Meta+' : 'Control+';
   const headingKeys = mac ? 'Control+Alt+Digit' : 'Alt+Shift+Digit';
+  const photoUrl = 'https://example.test/velog-photo.png';
+  const photo = '![테스트 사진](' + photoUrl + ')';
   let page;
   before(async () => {
     page = await browser.newPage();
+    await page.route(photoUrl, route => route.fulfill({
+      contentType: 'image/png',
+      body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jH1sAAAAASUVORK5CYII=', 'base64'),
+    }));
     await page.setContent('<div id="toolbar"></div><div id="editor"></div>');
     await page.addScriptTag({ path: require.resolve('codemirror') });
     await page.evaluate(platform => {
@@ -87,6 +93,19 @@ function runShortcuts(platform) {
     assert.equal(await heading('## 제목 ##', 0, 3), '### 제목 ##');
   });
 
+  test('소제목 바로 뒤의 가로선이 밑줄형 소제목으로 바뀌지 않는다', async () => {
+    const source = '## 제목 ##\n---\n\n본문';
+    const result = await heading(source, 0);
+    assert.equal(result, '제목\n\n---\n\n본문');
+    assert.equal(md.render(result), '<p>제목</p>\n<hr>\n<p>본문</p>\n');
+    await page.evaluate(() => cm.undo());
+    assert.equal(await page.evaluate(() => cm.getValue()), source);
+    assert.equal(await heading('> ## 제목\n> ---', 0), '> 제목\n>\n> ---');
+    assert.equal(await heading('- ## 제목\n  ---', 0), '- 제목\n\n  ---');
+    assert.equal(await heading('## 제목\n\n---', 0), '제목\n\n---');
+    assert.equal(await heading('## 제목\n***', 0), '제목\n***');
+  });
+
   test('HTML 원문 블록에서 소제목 단축키를 막고 블록 뒤 문단은 편집한다', async () => {
     for (const block of [
       '<pre>\nconst n = 1;\n~~~\n</pre>',
@@ -133,6 +152,89 @@ function runShortcuts(platform) {
     await page.keyboard.insertText('https://new.test');
     return page.evaluate(() => cm.getValue());
   }
+
+  test('링크 단축키는 코드와 HTML 주석 안에서 원문과 선택을 유지한다', async () => {
+    for (const source of [
+      '```js\nconst 예시 = 1;\n```',
+      '~~~\n[예시](old)\n~~~',
+      '> ~~~\n> [예시](old)\n> ~~~',
+      '    [예시](old)',
+      '<pre>\n[예시](old)\n</pre>',
+      '<!--\n[예시](old)\n-->',
+      '앞 <!-- [예시](old) --> 뒤',
+    ]) {
+      const position = source.indexOf('예시');
+      for (const end of [position, position + 2]) {
+        await select(source, position, end);
+        await page.keyboard.press(mod + 'k');
+        assert.equal(await page.evaluate(() => cm.getValue()), source);
+        assert.deepEqual(await page.evaluate(() => [
+          cm.indexFromPos(cm.getCursor('start')),
+          cm.indexFromPos(cm.getCursor('end')),
+        ]), [position, end]);
+      }
+    }
+    const example = '~~~\n[예시](old)\n~~~\n<!-- [예시](old) -->';
+    const result = await link('앞 문장\n' + example + '\n뒤 문장');
+    assert.equal(result, '[앞 문장](https://new.test)\n' + example + '\n[뒤 문장](https://new.test)');
+    const nextLink = '<!-- [예시](old) -->\n[본문](old)';
+    const labelPosition = nextLink.indexOf('본문');
+    assert.equal(await link(nextLink, labelPosition, labelPosition), nextLink.replace('[본문](old)', '[본문](https://new.test)'));
+    const blockComment = '<!--\n[예시](old)\n-->';
+    const afterComment = blockComment + '\n본문';
+    assert.equal(await link(afterComment, afterComment.indexOf('예시')), blockComment + '\n[본문](https://new.test)');
+    const inline = '앞 <!-- [그대로](old) --> 뒤';
+    assert.equal(await link(inline), '[' + inline + '](https://new.test)');
+  });
+
+  test('링크 단축키는 밑줄형 소제목의 제목만 감싸고 밑줄을 보존한다', async () => {
+    for (const [delimiter, level] of [['---', 2], ['===', 1], ['-', 2]]) {
+      const source = '제목\n' + delimiter + '\n\n본문';
+      const result = await link(source);
+      assert.equal(result, '[제목](https://new.test)\n' + delimiter + '\n\n[본문](https://new.test)');
+      assert.ok(md.render(result).includes('<h' + level + '><a href="https://new.test">제목</a></h' + level + '>'));
+      const position = source.indexOf(delimiter);
+      await select(source, position, position);
+      await page.keyboard.press(mod + 'k');
+      assert.equal(await page.evaluate(() => cm.getValue()), source);
+    }
+    assert.equal(await link('첫 줄\n둘째 줄\n---\n본문'),
+      '[첫 줄\n둘째 줄](https://new.test)\n---\n[본문](https://new.test)');
+    assert.equal(await link('> - 제목\n>   ---'), '> - [제목](https://new.test)\n>   ---');
+    assert.equal(await link('## 제목\n---\n\n본문'),
+      '## [제목](https://new.test)\n---\n\n[본문](https://new.test)');
+  });
+
+  test('사진이 포함된 선택에서 글자 서식과 링크는 본문에만 적용된다', async () => {
+    const source = '앞 문장\n\n' + photo + '\n\n뒤 문장';
+    await select(source);
+    await page.keyboard.press(mod + 'b');
+    assert.equal(await page.evaluate(() => cm.getValue()), '**앞 문장**\n\n' + photo + '\n\n**뒤 문장**');
+    await page.keyboard.press(mod + 'b');
+    assert.equal(await page.evaluate(() => cm.getValue()), source);
+    assert.equal(await link(source), '[앞 문장](https://new.test)\n\n' + photo + '\n\n[뒤 문장](https://new.test)');
+    assert.equal(await heading(source, 2), source);
+  });
+
+  test('코드 예시의 사진을 건드리지 않고 일반 사진의 너비·비율·설명을 저장한다', async () => {
+    const example = '<pre>\n' + photo + '\n</pre>\n\n<!--\n' + photo + '\n-->';
+    await select(example + '\n\n' + photo);
+    const edit = page.getByRole('button', { name: '이미지 편집 · 테스트 사진' });
+    await edit.waitFor();
+    assert.equal(await edit.count(), 1);
+    await edit.dispatchEvent('click');
+    const panel = page.locator('.veb-image-popover');
+    await panel.getByRole('button', { name: '50%', exact: true }).click();
+    await panel.getByRole('button', { name: '1:2', exact: true }).click();
+    await panel.getByRole('textbox', { name: '사진 설명' }).fill('편집한 사진');
+    await panel.getByRole('button', { name: '적용', exact: true }).click();
+    const result = await page.evaluate(() => cm.getValue());
+    assert.ok(result.startsWith(example + '\n\n'));
+    assert.ok(result.includes('veb-image-ratio-1-2'));
+    assert.ok(result.includes('src="' + photoUrl + '"'));
+    assert.ok(result.includes('width="50%"'));
+    assert.ok(result.includes('>편집한 사진</p>'));
+  });
 
   test('기존 링크를 포함한 문구를 새 링크로 바꿔도 문법이 노출되지 않는다', async () => {
     const source = '앞 [기존 링크](https://example.com/old) 뒤';

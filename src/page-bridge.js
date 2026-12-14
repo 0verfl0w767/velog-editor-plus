@@ -11,6 +11,8 @@
   let cleanModeEnabled = true;
   let activeMarkers = [];
   let activeFormatPairs = [];
+  let activeImageMarkers = [];
+  let imageEditSession = null;
 
   const styledSpanPattern = /^<span\s+style="([^"]*)"\s*>$/i;
 
@@ -42,6 +44,7 @@
     cm.on('beforeChange', adjustStyledEdit);
 
     cm.on('changes', () => {
+      if (imageEditSession?.cm === cm) imageEditSession = null;
       try {
         refreshCleanViewMarkers(cm);
         const state = buildState(cm, true);
@@ -66,7 +69,7 @@
     } catch (e) {}
   }
 
-  function clearAllMarkers() {
+  function clearInlineMarkers() {
     for (let i = 0; i < activeMarkers.length; i++) {
       try {
         activeMarkers[i].clear();
@@ -171,6 +174,88 @@
     return chip;
   }
 
+  function markImageLine(doc, { from, to, image, source }) {
+    const widget = document.createElement('span');
+    widget.className = 'veb-cm-image';
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'veb-cm-image-edit';
+    const label = image.caption || image.alt;
+    button.setAttribute('aria-label', label ? '이미지 편집 · ' + label : '이미지 편집');
+    button.title = '이미지 편집';
+
+    const thumbnail = document.createElement('img');
+    thumbnail.alt = image.alt;
+    thumbnail.loading = 'lazy';
+    thumbnail.decoding = 'async';
+    thumbnail.referrerPolicy = 'no-referrer';
+    thumbnail.draggable = false;
+    if (image.ratio) {
+      const [width, height] = image.ratio.split(':').map(Number);
+      thumbnail.style.width = `calc(var(--veb-cm-image-max-height) * ${width / height})`;
+      thumbnail.style.aspectRatio = width + ' / ' + height;
+      thumbnail.style.objectFit = image.fit;
+    }
+    const missing = document.createElement('span');
+    missing.className = 'veb-cm-image-missing';
+    missing.textContent = '사진을 불러오지 못했어요';
+    missing.hidden = true;
+    const icon = document.createElement('span');
+    icon.className = 'veb-cm-image-edit-icon';
+    icon.setAttribute('aria-hidden', 'true');
+    icon.innerHTML = '<svg viewBox="0 0 24 24"><path d="m16 3 5 5-12 12-6 1 1-6Zm-3 3 5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    button.append(thumbnail, missing, icon);
+
+    widget.appendChild(button);
+    if (image.caption) {
+      const description = document.createElement('span');
+      description.className = 'veb-cm-image-label';
+      description.textContent = image.caption;
+      widget.appendChild(description);
+    }
+
+    const marker = doc.markText(from, to, { replacedWith: widget, inclusiveLeft: false, inclusiveRight: false });
+    activeImageMarkers.push({ doc, marker, source });
+    thumbnail.addEventListener('load', () => marker.changed(), { once: true });
+    thumbnail.addEventListener('error', () => {
+      thumbnail.hidden = true;
+      missing.hidden = false;
+      marker.changed();
+    }, { once: true });
+    thumbnail.src = image.src;
+    button.addEventListener('click', () => {
+      const range = marker.find();
+      if (range) button.dispatchEvent(new CustomEvent('veb:edit-image', { bubbles: true, detail: range.from.line }));
+    });
+  }
+
+  function syncImageMarkers(doc, pictures) {
+    // Keep the thumbnail mounted when edits elsewhere move its source line.
+    const pending = new Set(pictures.values());
+    activeImageMarkers = activeImageMarkers.filter(({ doc: markedDoc, marker, source }) => {
+      const range = marker.find();
+      const picture = markedDoc === doc && range && pictures.get(range.from.line);
+      if (picture && picture.source === source && range.from.ch === picture.from.ch &&
+          range.to.line === picture.to.line && range.to.ch === picture.to.ch) {
+        pending.delete(picture);
+        return true;
+      }
+      marker.clear();
+      return false;
+    });
+    for (const picture of pending) markImageLine(doc, picture);
+  }
+
+  function blockRange(doc, start, end) {
+    return {
+      from: start === doc.firstLine()
+        ? { line: start, ch: 0 } : { line: start - 1, ch: doc.getLine(start - 1).length },
+      to: end === doc.lastLine()
+        ? { line: end, ch: doc.getLine(end).length } : { line: end + 1, ch: 0 },
+      literal: true,
+    };
+  }
+
   // Follow list indentation and quote markers before interpreting block syntax.
   // Leaving a container also ends its fenced code or literal HTML.
   function* markdownLines(doc, firstLine = doc.firstLine(), lastLine = doc.lastLine()) {
@@ -257,11 +342,7 @@
     }
 
     function excludeBlock(start, end, paragraphBreak = false) {
-      const from = start === firstLine
-        ? { line: start, ch: 0 } : { line: start - 1, ch: doc.getLine(start - 1).length };
-      const to = end === lastLine
-        ? { line: end, ch: doc.getLine(end).length } : { line: end + 1, ch: 0 };
-      addTag({ from, to, literal: true, paragraphBreak });
+      addTag({ ...blockRange(doc, start, end), paragraphBreak });
     }
 
     function scanBlock(endLine) {
@@ -300,7 +381,7 @@
         const name = rawName?.toLowerCase();
         const isBreak = /^<br\s*\/?>$/i.test(token);
         if (!isBreak && (!['span', 'u', 'mark'].includes(name) || token.endsWith('/>'))) {
-          addTag({ from, to, literal: true });
+          addTag({ from, to, literal: true, inlineComment: token.startsWith('<!--') });
           continue;
         }
         const closing = token.startsWith('</');
@@ -369,13 +450,20 @@
     if (typeof doc.markText !== 'function') return;
 
     cm.operation(() => {
-      clearAllMarkers();
-      if (!cleanModeEnabled) return;
+      clearInlineMarkers();
+      if (!cleanModeEnabled) {
+        syncImageMarkers(doc, new Map());
+        return;
+      }
 
       const tagsByLine = scanInlineTags(doc);
+      const pictures = getImageLines(doc, tagsByLine);
+      syncImageMarkers(doc, pictures);
+
       const styles = [];
       const openingMarkers = new Map();
       for (let line = doc.firstLine(); line <= doc.lastLine(); line++) {
+        if (pictures.has(line)) continue;
         let start = 0;
         for (const tag of tagsByLine.get(line) || []) {
           const isBreak = tag.name === 'br';
@@ -568,7 +656,29 @@
     return { from: replaceFrom, to: replaceTo, before, after, text, styles, sameStyle, enclosingColor };
   }
 
-  function applyStyleSelection(doc, from, to, prefix, kind) {
+  function compareTagPositions(a, b) {
+    return a.from.line - b.from.line || a.from.ch - b.from.ch;
+  }
+
+  function applyInlineChanges(doc, changes, includeMarkers = false) {
+    if (!changes.length) return;
+    let selectionStart;
+    let selectionEnd;
+    let offset = 0;
+    for (const change of changes) {
+      const start = change.from + offset;
+      selectionStart ??= start + (includeMarkers ? 0 : change.contentOffset);
+      selectionEnd = start + (includeMarkers ? change.replacement.length : change.contentOffset + change.contentLength);
+      offset += change.replacement.length - (change.to - change.from);
+    }
+    for (let index = changes.length - 1; index >= 0; index--) {
+      const { from, to, replacement } = changes[index];
+      doc.replaceRange(replacement, doc.posFromIndex(from), doc.posFromIndex(to));
+    }
+    doc.setSelection(doc.posFromIndex(selectionStart), doc.posFromIndex(selectionEnd));
+  }
+
+  function applyStyleSelection(doc, from, to, prefix, kind, tagsByLine, photoBlocks) {
     const css = styledSpanPattern.exec(prefix)?.[1];
     if (!css) return false;
     const incoming = readInlineStyle(css);
@@ -576,7 +686,11 @@
 
     const start = doc.indexFromPos(from);
     const end = doc.indexFromPos(to);
-    const tags = Array.from(scanInlineTags(doc).values()).flat();
+    const tags = Array.from(tagsByLine.values()).flat();
+    if (photoBlocks.length) {
+      tags.push(...photoBlocks);
+      tags.sort(compareTagPositions);
+    }
     const spans = getStyledSpans(doc, tags, start, end);
     // A single wrapper crossing an existing tag can move that tag's effect.
     // Keep each replacement within a run of text with the same enclosing tags.
@@ -588,9 +702,6 @@
     // A mixed selection applies the requested style everywhere. A second
     // application can remove it when every selected run has that style.
     const removeStyle = ranges.every(range => range.sameStyle);
-    let selectionStart;
-    let selectionEnd;
-    let offset = 0;
     const changes = ranges.map(range => {
       const { styles, before, after, text, enclosingColor } = range;
       if (!removeStyle) {
@@ -603,24 +714,81 @@
 
       const opening = styles.map(style => `<span style="${style}">`).join('');
       const replacement = before + opening + text + '</span>'.repeat(styles.length) + after;
-      const textStart = range.from + offset + before.length + opening.length;
-      selectionStart ??= textStart;
-      selectionEnd = textStart + text.length;
-      offset += replacement.length - (range.to - range.from);
-      return { from: range.from, to: range.to, replacement };
+      return {
+        from: range.from, to: range.to, replacement,
+        contentOffset: before.length + opening.length, contentLength: text.length,
+      };
     });
-    for (const change of changes.reverse()) {
-      doc.replaceRange(change.replacement, doc.posFromIndex(change.from), doc.posFromIndex(change.to));
-    }
-    doc.setSelection(doc.posFromIndex(selectionStart), doc.posFromIndex(selectionEnd));
+    applyInlineChanges(doc, changes);
     return true;
+  }
+
+  function inlineWrapChange(doc, start, end, { prefix, suffix, placeholder }, split = false) {
+    const selected = doc.getRange(start, end);
+    let from = doc.indexFromPos(start);
+    let to = doc.indexFromPos(end);
+    let text = selected || placeholder;
+    let opening = prefix;
+    let closing = suffix;
+
+    // A split range can include one delimiter while the other sits just outside the selection.
+    if (selected && selected.length >= prefix.length + suffix.length &&
+        selected.startsWith(prefix) && selected.endsWith(suffix)) {
+      text = selected.slice(prefix.length, selected.length - suffix.length);
+      opening = closing = '';
+    } else {
+      const before = start.ch >= prefix.length &&
+        doc.getRange({ line: start.line, ch: start.ch - prefix.length }, start) === prefix;
+      const after = doc.getRange(end, { line: end.line, ch: end.ch + suffix.length }) === suffix;
+      if (before && after) {
+        from -= prefix.length;
+        to += suffix.length;
+        text = selected;
+        opening = closing = '';
+      } else if (split && before && selected.endsWith(suffix)) {
+        from -= prefix.length;
+        text = selected.slice(0, selected.length - suffix.length);
+        opening = closing = '';
+      } else if (split && selected.startsWith(prefix) && after) {
+        to += suffix.length;
+        text = selected.slice(prefix.length);
+        opening = closing = '';
+      }
+    }
+
+    return { from, to, replacement: opening + text + closing, contentOffset: opening.length, contentLength: text.length };
+  }
+
+  function inlineRangesOutsidePhotos(doc, start, end, tagsByLine, photoBlocks) {
+    const boundaries = Array.from(tagsByLine.values()).flat().filter(tag =>
+      tag.paragraphBreak || (tag.literal && tag.from.line < tag.to.line)
+    );
+    boundaries.push(...photoBlocks);
+    boundaries.sort(compareTagPositions);
+    return splitSelectionAtTags(doc, boundaries, [], start, end).flatMap(range => {
+      const text = doc.getRange(doc.posFromIndex(range.start), doc.posFromIndex(range.end));
+      const trimmed = text.trim();
+      if (!trimmed) return [];
+      const from = range.start + text.length - text.trimStart().length;
+      return [{ start: from, end: from + trimmed.length }];
+    });
+  }
+
+  function wrapOutsidePhotos(doc, start, end, options, tagsByLine, photoBlocks) {
+    const ranges = inlineRangesOutsidePhotos(doc, start, end, tagsByLine, photoBlocks);
+    const changes = ranges.map(range =>
+      inlineWrapChange(doc, doc.posFromIndex(range.start), doc.posFromIndex(range.end), options, true)
+    );
+    applyInlineChanges(doc, changes);
   }
 
   function handleWrapInline(cm, params) {
     const doc = cm.getDoc();
-    const prefix = params.prefix || '';
-    const suffix = params.suffix || '';
-    const placeholder = params.placeholder || '텍스트';
+    const options = {
+      prefix: params.prefix || '',
+      suffix: params.suffix || '',
+      placeholder: params.placeholder || '텍스트',
+    };
     const styleKind = params.styleKind || '';
 
     const selStart = doc.getCursor('start');
@@ -628,37 +796,18 @@
     const selected = doc.getRange(selStart, selEnd);
 
     cm.operation(() => {
-      if (selected && styleKind && applyStyleSelection(doc, selStart, selEnd, prefix, styleKind)) {
+      const tagsByLine = scanInlineTags(doc);
+      const pictures = getImageLines(doc, tagsByLine, selStart.line, selEnd.line);
+      const photoBlocks = Array.from(pictures.keys(), line => blockRange(doc, line, line));
+      if (selected && styleKind &&
+          applyStyleSelection(doc, selStart, selEnd, options.prefix, styleKind, tagsByLine, photoBlocks)) {
         return;
       }
-
-      const start = doc.indexFromPos(selStart);
-      const end = doc.indexFromPos(selEnd);
-      let from = start;
-      let to = end;
-      let text = selected || placeholder;
-      let opening = prefix;
-      let closing = suffix;
-
-      // An exact wrapper can be selected from either side of its delimiters.
-      if (selected && selected.length >= prefix.length + suffix.length &&
-          selected.startsWith(prefix) && selected.endsWith(suffix)) {
-        text = selected.slice(prefix.length, selected.length - suffix.length);
-        opening = closing = '';
-      } else if (selStart.ch >= prefix.length) {
-        const beforeRange = doc.getRange({ line: selStart.line, ch: selStart.ch - prefix.length }, selStart);
-        const afterRange = doc.getRange(selEnd, { line: selEnd.line, ch: selEnd.ch + suffix.length });
-        if (beforeRange === prefix && afterRange === suffix) {
-          from -= prefix.length;
-          to += suffix.length;
-          text = selected;
-          opening = closing = '';
-        }
+      if (photoBlocks.length) {
+        wrapOutsidePhotos(doc, doc.indexFromPos(selStart), doc.indexFromPos(selEnd), options, tagsByLine, photoBlocks);
+        return;
       }
-
-      doc.replaceRange(opening + text + closing, doc.posFromIndex(from), doc.posFromIndex(to));
-      const textStart = from + opening.length;
-      doc.setSelection(doc.posFromIndex(textStart), doc.posFromIndex(textStart + text.length));
+      applyInlineChanges(doc, [inlineWrapChange(doc, selStart, selEnd, options)]);
     });
 
     refreshCleanViewMarkers(cm);
@@ -675,15 +824,32 @@
 
   function toggleMarkdown(cm, format) {
     const doc = cm.getDoc();
-    const selectionStart = doc.getCursor('start');
-    const selected = doc.getRange(selectionStart, doc.getCursor('end'));
-    if (!selected) return;
+    const from = doc.getCursor('start');
+    const to = doc.getCursor('end');
+    if (!doc.getRange(from, to)) return;
+    const start = doc.indexFromPos(from);
+    const end = doc.indexFromPos(to);
+    const tagsByLine = scanInlineTags(doc);
+    const pictures = getImageLines(doc, tagsByLine, from.line, to.line);
+    const photoBlocks = Array.from(pictures.keys(), line => blockRange(doc, line, line));
+    const ranges = photoBlocks.length
+      ? inlineRangesOutsidePhotos(doc, start, end, tagsByLine, photoBlocks)
+      : [{ start, end }];
+    const changes = ranges.map(range => markdownToggleChange(doc, range, format)).filter(Boolean);
+    if (!changes.length) return;
+    // Keep both outer markers in a selection that will be split around photos again.
+    cm.operation(() => applyInlineChanges(doc, changes, changes.length > 1));
+    cm.focus();
+  }
+
+  function markdownToggleChange(doc, range, format) {
+    const selected = doc.getRange(doc.posFromIndex(range.start), doc.posFromIndex(range.end));
     const code = format === 'code';
     const markers = { bold: '**', italic: '*', strike: '~~' };
     if (!code && !Object.hasOwn(markers, format)) return;
     const text = code ? selected : selected.trim();
     if (!text) return;
-    const start = doc.indexFromPos(selectionStart) + selected.indexOf(text);
+    const start = range.start + selected.indexOf(text);
     const end = start + text.length;
     let from = start;
     let to = end;
@@ -730,12 +896,7 @@
         opening = closing = '_';
       }
     }
-    cm.operation(() => {
-      doc.replaceRange(opening + inner + closing, doc.posFromIndex(from), doc.posFromIndex(to));
-      const innerStart = from + opening.length;
-      doc.setSelection(doc.posFromIndex(innerStart), doc.posFromIndex(innerStart + inner.length));
-    });
-    cm.focus();
+    return { from, to, replacement: opening + inner + closing, contentOffset: opening.length, contentLength: inner.length };
   }
 
   function headingBounds(text, offset) {
@@ -750,11 +911,30 @@
     return { start, end, level: hashes.length, closing };
   }
 
+  function isThematicBreak(text) {
+    return /^(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$/.test(text.trim());
+  }
+
+  function setextLevel(text) {
+    const underline = /^ {0,3}(=+|-+)[ \t]*$/.exec(text);
+    return underline ? (underline[1][0] === '=' ? 1 : 2) : 0;
+  }
+
   function isHeadingParagraph(block) {
     if (block.literal || headingBounds(block.text, block.offset).level) return false;
     const text = block.text.slice(block.offset).trim();
-    return Boolean(text) && !/^(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$/.test(text) &&
-      !/^\[[^\]]+\]:/.test(text);
+    return Boolean(text) && !isThematicBreak(text) && !/^\[[^\]]+\]:/.test(text);
+  }
+
+  function readSetextHeading(block, paragraph) {
+    if (block.closedContainer || block.literal) paragraph.length = 0;
+    // A lone "-" after paragraph text can be an underline instead of a list marker.
+    const level = paragraph.length ? setextLevel(block.text.slice(block.continuationOffset)) : 0;
+    if (level) return { level, paragraph: paragraph.splice(0) };
+    const paragraphText = isHeadingParagraph(block);
+    if (block.offset !== block.continuationOffset || !paragraphText) paragraph.length = 0;
+    if (paragraphText) paragraph.push(block);
+    return null;
   }
 
   function headingTarget(doc, line) {
@@ -762,29 +942,15 @@
     const paragraph = [];
     let current;
     for (const block of blocks) {
+      if (!block.literal && readImageLine(doc, block.line, [])) block.literal = true;
       if (block.line === line) current = block;
-      if (block.closedContainer || block.literal) paragraph.length = 0;
-      // Read continuations before new list markers: a lone "-" can underline a heading.
-      const underline = paragraph.length && /^ {0,3}(=+|-+)[ \t]*$/.exec(
-        block.text.slice(block.continuationOffset)
-      );
-      if (underline) {
-        if (current && paragraph[0].line <= line) {
-          return {
-            current,
-            paragraph,
-            delimiter: block,
-            level: underline[1][0] === '=' ? 1 : 2,
-            next: blocks.next().value,
-          };
-        }
-        paragraph.length = 0;
-      } else {
-        if (block.offset !== block.continuationOffset) paragraph.length = 0;
-        if (isHeadingParagraph(block)) paragraph.push(block);
-        else paragraph.length = 0;
+      const setext = readSetextHeading(block, paragraph);
+      if (setext && current && setext.paragraph[0].line <= line) {
+        return { current, ...setext, delimiter: block, next: blocks.next().value };
       }
-      if (current && (!paragraph.length || paragraph[0].line > line)) break;
+      if (current && (!paragraph.length || paragraph[0].line > line)) {
+        return { current, next: block.line === line ? blocks.next().value : undefined };
+      }
     }
     return { current };
   }
@@ -819,17 +985,29 @@
       toggleSetextHeading(doc, target, level);
       return;
     }
-    const block = target.current;
+    const { current: block, next } = target;
     if (block.literal) return;
     const heading = headingBounds(block.text, block.offset);
     const remove = heading.level === level;
     const prefix = remove ? '' : '#'.repeat(level) + ' ';
     cm.operation(() => {
+      if (remove && heading.end < heading.closing && next && !next.closedContainer &&
+          setextLevel(next.text.slice(next.continuationOffset))) {
+        // Keep the next line separate so it does not become a Setext underline.
+        const container = next.text.slice(0, next.continuationOffset).trimEnd();
+        doc.replaceRange(container + '\n', { line: next.line, ch: 0 });
+      }
       if (remove && heading.closing < block.text.length) {
         doc.replaceRange('', { line, ch: heading.closing }, { line, ch: block.text.length });
       }
       doc.replaceRange(prefix, { line, ch: heading.start }, { line, ch: heading.end });
     });
+  }
+
+  function commentEndAt(text, index) {
+    if (!text.startsWith('<!--', index)) return index;
+    const end = text.indexOf('-->', index + 4);
+    return end < 0 ? text.length : end + 3;
   }
 
   // Locate the URL separately so editing it preserves the label and optional title.
@@ -839,6 +1017,13 @@
       if (text[i] === '\\') {
         i++;
         continue;
+      }
+      if (text[i] === '<') {
+        const end = commentEndAt(text, i);
+        if (end > i) {
+          i = end - 1;
+          continue;
+        }
       }
       if (text[i] === '`') {
         const ticks = /^`+/.exec(text.slice(i))[0];
@@ -886,6 +1071,9 @@
     for (let i = 0; i < result.length; i++) {
       if (result[i] === '\\') {
         if (++i === result.length) result[i - 1] = '\\\\';
+      } else if (result[i] === '<') {
+        const end = commentEndAt(label, i);
+        if (end > i) i = end - 1;
       } else if (result[i] === '[') {
         open.push(i);
       } else if (result[i] === ']') {
@@ -908,11 +1096,27 @@
     return escapeLinkLabel(result + text.slice(cursor));
   }
 
-  function linkRanges(doc, start, end) {
+  function* linkSections(blocks) {
+    let section = null;
+    for (const { line, text, linkBoundary } of blocks) {
+      if (linkBoundary || !text.trim()) {
+        if (section) yield section;
+        section = null;
+        continue;
+      }
+      section ??= { from: { line, ch: 0 } };
+      section.to = { line, ch: text.length };
+    }
+    if (section) yield section;
+  }
+
+  function linkRanges(blocks, start, end) {
     const ranges = [];
     let paragraph = null;
-    for (const { line, text, offset, literal, listItem } of markdownLines(doc, start.line, end.line)) {
-      if (literal || !text.trim()) {
+    for (const { line, text, offset, linkBoundary, listItem } of blocks) {
+      if (line < start.line) continue;
+      if (line > end.line) break;
+      if (linkBoundary || !text.trim()) {
         paragraph = null;
         continue;
       }
@@ -947,22 +1151,48 @@
     let last = end.line;
     while (first > doc.firstLine() && doc.getLine(first - 1).trim()) first--;
     while (last < doc.lastLine() && doc.getLine(last + 1).trim()) last++;
-    const blockStart = { line: first, ch: 0 };
-    const offset = doc.indexFromPos(blockStart);
-    const block = doc.getRange(blockStart, { line: last, ch: doc.getLine(last).length });
-    const selectionStart = doc.indexFromPos(start) - offset;
-    const selectionEnd = doc.indexFromPos(end) - offset;
-    for (const link of inlineLinks(block)) {
-      if (selectionStart >= link.end || selectionEnd < link.start) continue;
-      if (selectionStart >= link.start && selectionEnd <= link.end) {
-        doc.setSelection(doc.posFromIndex(offset + link.from), doc.posFromIndex(offset + link.to));
-        return;
-      }
-      // A partially selected link would leave broken Markdown outside the edit.
-      if (selectionEnd > link.start && (selectionStart > link.start || selectionEnd < link.end)) return;
+    const tagsByLine = scanInlineTags(doc);
+    const pictures = getImageLines(doc, tagsByLine, first, last);
+    const blocks = [...markdownLines(doc, first, last)];
+    const paragraph = [];
+    for (const block of blocks) {
+      block.literal ||= pictures.has(block.line);
+      const setext = readSetextHeading(block, paragraph);
+      block.linkBoundary = block.literal || Boolean(setext) ||
+        isThematicBreak(block.text.slice(block.continuationOffset));
     }
 
-    const ranges = selectionStart === selectionEnd ? [{ from: start, to: end }] : linkRanges(doc, start, end);
+    const selectionStart = doc.indexFromPos(start);
+    const selectionEnd = doc.indexFromPos(end);
+    const caret = selectionStart === selectionEnd;
+    if (caret && blocks[start.line - first].linkBoundary) return;
+    for (const tags of tagsByLine.values()) {
+      for (const tag of tags) {
+        if (!tag.inlineComment) continue;
+        const from = doc.indexFromPos(tag.from);
+        const to = doc.indexFromPos(tag.to);
+        if ((selectionStart > from && selectionStart < to) ||
+            (selectionEnd > from && selectionEnd < to) ||
+            (selectionStart === from && selectionEnd === to)) return;
+      }
+    }
+    for (const section of linkSections(blocks)) {
+      const offset = doc.indexFromPos(section.from);
+      if (selectionEnd < offset || selectionStart > doc.indexFromPos(section.to)) continue;
+      for (const link of inlineLinks(doc.getRange(section.from, section.to))) {
+        const linkStart = offset + link.start;
+        const linkEnd = offset + link.end;
+        if (selectionStart >= linkEnd || selectionEnd < linkStart) continue;
+        if (selectionStart >= linkStart && selectionEnd <= linkEnd) {
+          doc.setSelection(doc.posFromIndex(offset + link.from), doc.posFromIndex(offset + link.to));
+          return;
+        }
+        // A partially selected link would leave broken Markdown outside the edit.
+        if (selectionEnd > linkStart && (selectionStart > linkStart || selectionEnd < linkEnd)) return;
+      }
+    }
+
+    const ranges = caret ? [{ from: start, to: end }] : linkRanges(blocks, start, end);
     if (!ranges.length) return;
     const destination = 'https://';
     const urlStarts = [];
@@ -971,7 +1201,7 @@
     for (const range of ranges) {
       const label = linkLabel(doc.getRange(range.from, range.to)) || '링크';
       replacement += doc.getRange(cursor, range.from) + '[' + label + '](';
-      urlStarts.push(offset + selectionStart + replacement.length);
+      urlStarts.push(selectionStart + replacement.length);
       replacement += destination + ')';
       cursor = range.to;
     }
@@ -1018,6 +1248,205 @@
 
     refreshCleanViewMarkers(cm);
     cm.focus();
+  }
+
+  const imageLayoutClass = 'veb-image-layout';
+  const markdownImage = /^!\[((?:\\.|[^\[\]\\]|\[[^\[\]\\]*\])*)\]\([ \t]*(?:<([^<>\r\n]+)>|((?:\\.|[^()\s\\]|\((?:\\.|[^()\s\\])*\))+))(?:[ \t]+(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'|\(((?:\\.|[^)\\])*)\)))?[ \t]*\)$/;
+  const htmlImage = /^<img(?=[ \t/])(?:[ \t]+[a-z][\w:-]*[ \t]*=[ \t]*(?:"[^"]*"|'[^']*'|[^ \t"'=<>]+))*[ \t]*\/?>$/i;
+
+  function escapeImageHtml(text) {
+    return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  function decodeImageMarkdown(text) {
+    const entities = document.createElement('textarea');
+    entities.innerHTML = text.replace(/\\([!"#$%&'()*+,\-./:;<=>?@[\\\]^_{|}~])/g, '$1').replace(/</g, '&lt;');
+    return entities.value;
+  }
+
+  function validImageDimension(value) {
+    return value === '' || (/^[1-9]\d{0,3}$/.test(value) && Number(value) <= 4096);
+  }
+
+  function validImageWidth(value) {
+    return typeof value === 'string' && (validImageDimension(value) || /^(?:[1-9]\d?|100)%$/.test(value));
+  }
+
+  function validateImage(image) {
+    if (!/^https?:\/\/[^\s]+$/i.test(image.src) ||
+        !validImageWidth(image.width) || !validImageDimension(image.height)) return null;
+    try {
+      return new URL(image.src).hostname ? image : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function readImageElement(element, caption = '') {
+    if (element?.tagName !== 'IMG') return null;
+    const supported = ['src', 'alt', 'title', 'width', 'height'];
+    if (element.getAttributeNames().some(name => !supported.includes(name))) return null;
+    const image = { caption };
+    for (const name of supported) image[name] = element.getAttribute(name) ?? '';
+    return validateImage(image);
+  }
+
+  function readStandaloneImage(text) {
+    const md = markdownImage.exec(text);
+    if (!md && !htmlImage.test(text)) return null;
+    if (!md) {
+      const fragment = document.createElement('template');
+      fragment.innerHTML = text;
+      return readImageElement(fragment.content.firstElementChild);
+    }
+    const alt = decodeImageMarkdown(md[1]);
+    return validateImage({
+      src: decodeImageMarkdown(md[2] ?? md[3]),
+      alt, caption: '', title: decodeImageMarkdown(md[4] ?? md[5] ?? md[6] ?? ''),
+      width: '', height: '',
+    });
+  }
+
+  function renderImageTag(image, style = '') {
+    const { src, alt, title, width, height } = image;
+    return '<img' + Object.entries({ src, alt, title, width, height, style })
+      .filter(([name, value]) => value || name === 'alt')
+      .map(([name, value]) => ' ' + name + '="' + escapeImageHtml(value) + '"').join('') + '>';
+  }
+
+  function renderEditedImage(image) {
+    const { ratio, fit, caption } = image;
+    const classes = ratio ? ' veb-image-' + fit + ' veb-image-ratio-' + ratio.replace(':', '-') : '';
+    const style = ratio
+      ? 'aspect-ratio: ' + ratio.replace(':', ' / ') + '; height: auto; object-fit: ' + fit + ';'
+      : '';
+    const description = caption
+      ? '<p class="veb-image-caption" style="text-align: center; font-size: 0.8125rem;">' + escapeImageHtml(caption) + '</p>'
+      : '';
+    return '<div class="' + imageLayoutClass + ' veb-image-styled' + classes + '"><p>' +
+      renderImageTag(image, style) + '</p>' + description + '</div>';
+  }
+
+  function renderLegacyImage(image, legacyCaption) {
+    const { caption, originalSrc, ratio, fit } = image;
+    const tag = legacyCaption ? 'em' : 'span';
+    const description = caption ? '<br><' + tag + '>' + escapeImageHtml(caption) + '</' + tag + '>' : '';
+    const attributes = originalSrc
+      ? ' data-veb-original="' + escapeImageHtml(originalSrc) + '" data-veb-ratio="' + ratio + '" data-veb-fit="' + fit + '"'
+      : '';
+    return '<div class="' + imageLayoutClass + '"' + attributes + '><p>' + renderImageTag(image) + description + '</p></div>';
+  }
+
+  function readEditedImage(text) {
+    if (!text.startsWith('<div class="' + imageLayoutClass)) return null;
+    const fragment = document.createElement('template');
+    fragment.innerHTML = text;
+    const root = fragment.content.firstElementChild;
+    const photograph = root?.firstElementChild?.firstElementChild;
+    const caption = root?.querySelector('.veb-image-caption, em, span')?.textContent ?? '';
+    const styled = root?.classList.contains('veb-image-styled');
+    if (styled) photograph?.removeAttribute('style');
+    const image = readImageElement(photograph, caption);
+    if (!image) return null;
+    if (styled) {
+      const ratioClass = [...root.classList].find(name => name.startsWith('veb-image-ratio-'));
+      const ratio = ratioClass?.slice('veb-image-ratio-'.length).replace('-', ':') ?? '';
+      if (ratioClass && !validImageRatio(ratio)) return null;
+      const fit = root.classList.contains('veb-image-contain') ? 'contain' : 'cover';
+      Object.assign(image, { ratio, fit });
+      return renderEditedImage(image) === text ? image : null;
+    }
+    const originalSrc = root.getAttribute('data-veb-original');
+    if (originalSrc) {
+      const ratio = root.getAttribute('data-veb-ratio');
+      const fit = root.getAttribute('data-veb-fit');
+      if (!validImageRatio(ratio) || !['cover', 'contain'].includes(fit) ||
+          !validateImage({ ...image, src: originalSrc })) return null;
+      Object.assign(image, { originalSrc, ratio, fit });
+    }
+    return renderLegacyImage(image, false) === text || renderLegacyImage(image, true) === text ? image : null;
+  }
+
+  function validImageRatio(ratio) {
+    if (typeof ratio !== 'string' || !/^[1-9]\d{0,2}:[1-9]\d{0,2}$/.test(ratio)) return false;
+    const [width, height] = ratio.split(':').map(Number);
+    return width / height >= 0.1 && width / height <= 10;
+  }
+
+  function getImageProtectedRanges(tagsByLine) {
+    return Array.from(tagsByLine.values()).flat().filter(tag =>
+      tag.literal && !tag.paragraphBreak && tag.from.line < tag.to.line
+    );
+  }
+
+  function getImageLines(doc, tagsByLine, start = doc.firstLine(), end = doc.lastLine()) {
+    const pictures = new Map();
+    const protectedRanges = getImageProtectedRanges(tagsByLine);
+    for (let line = start; line <= end; line++) {
+      const picture = readImageLine(doc, line, protectedRanges);
+      if (picture) pictures.set(line, picture);
+    }
+    return pictures;
+  }
+
+  function readImageLine(doc, line, protectedRanges) {
+    const source = doc.getLine(line);
+    if (!source || !/^(?:!\[|<img(?=[ \t/])|<div class="veb-image-layout)/i.test(source)) return null;
+    const from = { line, ch: 0 };
+    const to = { line, ch: source.length };
+    if (protectedRanges.some(tag =>
+      tag.from.line <= line && tag.to.line >= line &&
+      (tag.from.line < line || tag.from.ch < to.ch) &&
+      (tag.to.line > line || tag.to.ch > from.ch)
+    )) return null;
+    const existing = readEditedImage(source.trim());
+    const image = existing || readStandaloneImage(source.trim());
+    return image ? { from, to, source, image, existing: Boolean(existing) } : null;
+  }
+
+  function findImageEdit(cm, line) {
+    imageEditSession = null;
+    const doc = cm.getDoc();
+    if (!Number.isInteger(line) || line < doc.firstLine() || line > doc.lastLine()) return null;
+    const picture = readImageLine(doc, line, getImageProtectedRanges(scanInlineTags(doc)));
+    if (!picture) return null;
+    imageEditSession = { cm, doc, ...picture };
+    return { caption: picture.image.caption, ratio: picture.image.ratio, width: picture.image.width };
+  }
+
+  function getImageChanges(cm, params) {
+    const session = imageEditSession;
+    if (!session || session.cm !== cm || session.doc !== cm.getDoc()) return null;
+    const { doc, from, to, source, image } = session;
+    const { caption, ratio, width } = params;
+    if (doc.getRange(from, to) !== source || typeof caption !== 'string' || /[\r\n]/.test(caption) ||
+        (ratio !== '' && !validImageRatio(ratio)) || !validImageWidth(width)) return null;
+    const edited = {
+      ...image, src: image.originalSrc || image.src, caption, ratio, width, fit: image.fit || 'cover',
+      height: width === image.width ? image.height : '',
+    };
+    return { session, edited };
+  }
+
+  function replaceEditedImage(doc, { from, to }, image) {
+    // Raw HTML blocks need blank lines around them to leave paragraphs intact.
+    const leading = from.line > doc.firstLine() && doc.getLine(from.line - 1).trim() ? '\n' : '';
+    const trailing = to.line < doc.lastLine() && doc.getLine(to.line + 1).trim() ? '\n' : '';
+    doc.replaceRange(leading + renderEditedImage(image) + trailing, from, to);
+    doc.setCursor({ line: from.line + Number(Boolean(leading)), ch: 0 });
+  }
+
+  function applyImageEdit(cm, params) {
+    const change = getImageChanges(cm, params);
+    if (!change) return false;
+    const { edited, session } = change;
+    const unchanged = !session.existing && !edited.ratio &&
+      edited.caption === session.image.caption && edited.width === session.image.width;
+    if (!unchanged && renderEditedImage(edited) !== session.source) {
+      cm.operation(() => replaceEditedImage(session.doc, session, edited));
+    }
+    cm.focus();
+    return true;
   }
 
   window.addEventListener('veb:command', (e) => {
@@ -1079,6 +1508,14 @@
         case 'insertBlock':
           handleInsertBlock(cm, params);
           response = { ok: true, ...buildState(cm, true) };
+          break;
+
+        case 'getImageEdit':
+          response = { ok: true, ready: true, imageEdit: findImageEdit(cm, params.line) };
+          break;
+
+        case 'applyImageEdit':
+          response = { ok: applyImageEdit(cm, params), ready: true };
           break;
 
         default:

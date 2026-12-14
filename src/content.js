@@ -196,6 +196,8 @@
   };
 
   let activePopover = null;
+  let activePopoverAnchor = null;
+  const imageEditButtonSelector = '.veb-cm-image-edit';
   let floatingBarEl = null;
   let statusBarEl = null;
 
@@ -263,22 +265,26 @@
       activePopover.parentNode.removeChild(activePopover);
     }
     activePopover = null;
-    document
-      .querySelectorAll('.veb-tool-btn.veb-active')
-      .forEach((btn) => btn.classList.remove('veb-active'));
+    activePopoverAnchor?.classList.remove('veb-active');
+    activePopoverAnchor = null;
   }
 
   function openPopover(anchorEl, buildContentFn) {
-    const wasActive = anchorEl.classList.contains('veb-active');
+    const wasActive = activePopoverAnchor === anchorEl;
     closePopover();
     if (wasActive) return;
 
     anchorEl.classList.add('veb-active');
+    activePopoverAnchor = anchorEl;
     const pop = document.createElement('div');
     pop.className = 'veb-popover';
     buildContentFn(pop);
     document.body.appendChild(pop);
+    positionPopover(anchorEl, pop);
+    activePopover = pop;
+  }
 
+  function positionPopover(anchorEl, pop) {
     const rect = anchorEl.getBoundingClientRect();
     const popRect = pop.getBoundingClientRect();
     let left = rect.left;
@@ -288,12 +294,14 @@
       left = Math.max(12, window.innerWidth - popRect.width - 12);
     }
     if (top + popRect.height > window.innerHeight - 12) {
-      top = Math.max(12, rect.top - popRect.height - 6);
+      const above = rect.top - popRect.height - 6;
+      top = above >= 12 || !pop.classList.contains('veb-image-popover')
+        ? Math.max(12, above)
+        : Math.max(12, window.innerHeight - popRect.height - 12);
     }
 
     pop.style.left = `${left}px`;
     pop.style.top = `${top}px`;
-    activePopover = pop;
   }
 
   function getActiveUnderlineBarColor() {
@@ -527,6 +535,141 @@
       (val) => applyHighlight(val, '')
     );
   }
+
+  function buildImagePopover(pop, line) {
+    const image = sendBridgeCommand('getImageEdit', { line }).imageEdit;
+    pop.classList.add('veb-image-popover');
+    const header = document.createElement('div');
+    header.className = 'veb-popover-header';
+    header.textContent = '이미지 편집';
+    pop.appendChild(header);
+
+    if (!image) {
+      const help = document.createElement('p');
+      help.className = 'veb-image-help';
+      help.textContent = '본문 사진의 편집 버튼을 다시 눌러주세요.';
+      pop.appendChild(help);
+      return;
+    }
+
+    const form = document.createElement('form');
+    form.className = 'veb-image-form';
+    function addField(text, input) {
+      const label = document.createElement('label');
+      label.append(text, input);
+      form.appendChild(label);
+      return label;
+    }
+    function makeInput(value) {
+      const input = document.createElement('input');
+      input.value = value;
+      input.className = 'veb-text-input';
+      return input;
+    }
+
+    function addChoices(title, choices, selected, onSelect) {
+      const group = document.createElement('fieldset');
+      group.className = 'veb-image-choices';
+      const legend = document.createElement('legend');
+      legend.textContent = title;
+      const options = document.createElement('div');
+      options.className = 'veb-image-choice-options';
+      const buttons = choices.map(([value, label]) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'veb-btn veb-image-choice';
+        button.textContent = label;
+        button.setAttribute('aria-pressed', String(value === selected));
+        button.addEventListener('click', () => {
+          buttons.forEach(option => option.setAttribute('aria-pressed', String(option === button)));
+          status.hidden = true;
+          onSelect(value);
+        });
+        options.appendChild(button);
+        return button;
+      });
+      group.append(legend, options);
+      form.appendChild(group);
+      return group;
+    }
+
+    let selectedWidth = image.width ?? '';
+    const widths = [['', '자동'], ['25%', '25%'], ['50%', '50%'], ['75%', '75%']];
+    if (!widths.some(([value]) => value === selectedWidth)) {
+      widths.push([selectedWidth, selectedWidth.endsWith('%') ? selectedWidth : selectedWidth + 'px']);
+    }
+    const widthGroup = addChoices('사진 너비', widths, selectedWidth, value => { selectedWidth = value; });
+    widthGroup.classList.add('veb-image-width-choices');
+
+    const ratios = ['1:1', '1:2', '2:1', '4:3', '16:9', '2:3', '9:16'];
+    const ratioChoices = [['', '원본'], ...ratios.map(value => [value, value]), ['custom', '직접 입력']];
+    const initialRatio = image.ratio || '';
+    let selectedRatio = initialRatio && !ratios.includes(initialRatio) ? 'custom' : initialRatio;
+    addChoices('사진 비율', ratioChoices, selectedRatio, value => {
+      selectedRatio = value;
+      syncCustomRatio();
+      if (value === 'custom') customRatio.focus();
+    });
+
+    const customRatio = makeInput(selectedRatio === 'custom' ? initialRatio : '');
+    customRatio.placeholder = '예: 3:2';
+    customRatio.pattern = '[1-9][0-9]{0,2}:[1-9][0-9]{0,2}';
+    customRatio.required = true;
+    const customField = addField('가로:세로', customRatio);
+    const caption = makeInput(image.caption);
+    caption.placeholder = '사진 아래에 표시할 설명';
+    addField('사진 설명', caption);
+
+    const status = document.createElement('p');
+    status.className = 'veb-image-help';
+    status.setAttribute('role', 'status');
+    status.hidden = true;
+    const submit = document.createElement('button');
+    submit.type = 'submit';
+    submit.className = 'veb-btn veb-btn-primary veb-image-apply';
+    submit.textContent = '적용';
+    form.append(status, submit);
+    pop.appendChild(form);
+
+    function enteredRatio() {
+      return selectedRatio === 'custom' ? customRatio.value : selectedRatio;
+    }
+
+    function syncCustomRatio() {
+      customField.hidden = customRatio.disabled = selectedRatio !== 'custom';
+      if (pop.isConnected && activePopoverAnchor) positionPopover(activePopoverAnchor, pop);
+    }
+
+    form.addEventListener('input', () => { status.hidden = true; });
+    syncCustomRatio();
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      const ratio = enteredRatio();
+      const [x, y] = ratio.split(':').map(Number);
+      const aspect = x / y;
+      if (ratio && !(aspect >= 0.1 && aspect <= 10)) {
+        status.textContent = '가로:세로 비율을 1:10에서 10:1 사이로 입력해 주세요.';
+        status.hidden = false;
+        positionPopover(activePopoverAnchor, pop);
+        return;
+      }
+      const response = sendBridgeCommand('applyImageEdit', { ratio, width: selectedWidth, caption: caption.value });
+      if (response.ok) closePopover();
+      else {
+        status.textContent = '사진의 편집 버튼을 다시 눌러주세요.';
+        status.hidden = false;
+        positionPopover(activePopoverAnchor, pop);
+      }
+    });
+  }
+
+  document.addEventListener('veb:edit-image', event => {
+    const button = event.target.closest?.(imageEditButtonSelector);
+    if (!button?.closest('.CodeMirror')) return;
+    hideFloatingBar();
+    openPopover(button, pop => buildImagePopover(pop, event.detail));
+    activePopover?.querySelector('.veb-image-choice[aria-pressed="true"]')?.focus();
+  });
 
   function buildTablePopover(pop) {
     let selRows = 3;
@@ -1098,7 +1241,9 @@
       if (!document.getElementById('veb-toolbar-group')) return;
 
       if (e.key === 'Escape' && activePopover) {
+        const anchor = activePopoverAnchor;
         closePopover();
+        if (anchor?.matches(imageEditButtonSelector) && anchor.isConnected) anchor.focus();
         return;
       }
 
@@ -1162,13 +1307,14 @@
     if (
       activePopover &&
       !activePopover.contains(e.target) &&
-      !e.target.closest('.veb-tool-btn')
+      !e.target.closest('.veb-tool-btn, ' + imageEditButtonSelector)
     ) {
       closePopover();
     }
   });
 
   function checkAndMount() {
+    if (activePopoverAnchor && !activePopoverAnchor.isConnected) closePopover();
     const toolbar = document.getElementById('toolbar');
     const cm = document.querySelector('.CodeMirror');
     if (toolbar && cm) {
@@ -1183,14 +1329,41 @@
     }
   }
 
-  checkAndMount();
+  const styledImageSelector = '.veb-image-layout.veb-image-styled';
 
-  const observer = new MutationObserver(() => {
-    checkAndMount();
+  function syncImageFrame(element) {
+    const match = /(?:^|\s)veb-image-ratio-([1-9]\d{0,2})-([1-9]\d{0,2})(?:\s|$)/.exec(element.className);
+    const aspect = match ? Number(match[1]) / Number(match[2]) : 0;
+    if (aspect < 0.1 || aspect > 10) {
+      element.style.removeProperty('--veb-photo-ratio');
+      return;
+    }
+    element.style.setProperty('--veb-photo-ratio', match[1] + ' / ' + match[2]);
+  }
+
+  checkAndMount();
+  document.querySelectorAll(styledImageSelector).forEach(syncImageFrame);
+
+  const observer = new MutationObserver(records => {
+    let childrenChanged = false;
+    for (const record of records) {
+      if (record.type === 'attributes') {
+        if (record.target.matches(styledImageSelector)) syncImageFrame(record.target);
+        continue;
+      }
+      childrenChanged = true;
+      for (const node of record.addedNodes) {
+        if (node.nodeType !== Node.ELEMENT_NODE) continue;
+        if (node.matches(styledImageSelector)) syncImageFrame(node);
+        node.querySelectorAll(styledImageSelector).forEach(syncImageFrame);
+      }
+    }
+    if (childrenChanged) checkAndMount();
   });
 
   observer.observe(document.documentElement, {
     childList: true,
+    attributeFilter: ['class'],
     subtree: true,
   });
 })();

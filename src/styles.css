@@ -237,6 +237,108 @@
   }
 }
 
+.veb-image-popover {
+  width: min(344px, calc(100vw - 24px));
+  max-height: calc(100vh - 24px);
+  box-sizing: border-box;
+  overflow: auto;
+}
+
+.veb-image-form {
+  display: grid;
+  gap: 8px;
+}
+
+.veb-image-form label {
+  display: grid;
+  grid-template-columns: 108px minmax(0, 1fr);
+  align-items: center;
+  gap: 6px;
+}
+
+.veb-image-popover [hidden] {
+  display: none;
+}
+
+.veb-image-form input {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.veb-image-choices {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.veb-image-choices legend {
+  padding: 0;
+  margin-bottom: 6px;
+}
+
+.veb-image-choice-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.veb-image-width-choices .veb-image-choice-options {
+  grid-template-columns: repeat(auto-fit, minmax(48px, 1fr));
+}
+
+.veb-image-choice[aria-pressed="true"] {
+  border-color: var(--veb-primary);
+  background: color-mix(in srgb, var(--veb-primary) 12%, var(--veb-bg-surface));
+  color: var(--veb-text-main);
+}
+
+.veb-image-apply {
+  justify-self: end;
+}
+
+.veb-image-styled > p:first-child {
+  margin: 0;
+}
+
+.veb-image-styled {
+  margin: 1.5rem 0;
+}
+
+.veb-image-styled > p:first-child > img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
+  aspect-ratio: var(--veb-photo-ratio, auto);
+}
+
+.veb-image-styled.veb-image-cover > p:first-child > img {
+  object-fit: cover;
+}
+
+.veb-image-styled.veb-image-contain > p:first-child > img {
+  object-fit: contain;
+}
+
+.veb-image-styled > .veb-image-caption {
+  margin: 0.35rem auto 0;
+  color: inherit;
+  font-size: 0.8125rem;
+  font-weight: normal;
+  line-height: 1.45;
+  text-align: center;
+  opacity: 0.75;
+  overflow-wrap: anywhere;
+}
+
+.veb-image-help {
+  max-width: 275px;
+  margin: 6px 0 2px;
+  line-height: 1.55;
+  color: var(--veb-text-sub);
+}
+
 .veb-popover-header {
   display: flex;
   align-items: center;
@@ -591,4 +693,100 @@
 
 .veb-cm-br-chip:hover {
   color: var(--veb-primary);
+}
+
+.CodeMirror pre.CodeMirror-line:has(.veb-cm-image) {
+  text-align: center;
+}
+
+.veb-cm-image {
+  --veb-cm-image-max-height: 200px;
+  display: inline-grid;
+  justify-items: center;
+  gap: 4px;
+  max-width: min(100%, 320px, 80vw);
+  padding: 3px 0;
+  color: var(--veb-text-sub);
+  font: 0.75rem/1.5 Pretendard, system-ui, sans-serif;
+  vertical-align: middle;
+}
+
+.veb-cm-image-edit {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
+  min-width: 34px;
+  min-height: 34px;
+  max-width: 100%;
+  padding: 0;
+  border: 1px solid var(--veb-border);
+  border-radius: 7px;
+  background: var(--veb-bg-subtle);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.veb-cm-image-edit:hover,
+.veb-cm-image-edit.veb-active {
+  border-color: var(--veb-primary);
+}
+
+.veb-cm-image-edit:focus-visible {
+  outline: 2px solid var(--veb-primary);
+  outline-offset: 2px;
+}
+
+.veb-cm-image-edit img {
+  display: block;
+  max-width: 100%;
+  max-height: var(--veb-cm-image-max-height);
+  height: auto;
+  border-radius: inherit;
+  object-fit: contain;
+}
+
+.veb-cm-image [hidden] {
+  display: none;
+}
+
+.veb-cm-image-missing {
+  display: block;
+  padding: 6px 35px 6px 8px;
+  white-space: normal;
+}
+
+.veb-cm-image-label {
+  max-width: min(36ch, 72vw);
+  overflow: hidden;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.veb-cm-image-edit-icon {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--veb-border);
+  border-radius: 5px;
+  background: var(--veb-bg-surface);
+  color: var(--veb-text-sub);
+  box-shadow: 0 1px 4px #0002;
+}
+
+.veb-cm-image-edit:hover .veb-cm-image-edit-icon,
+.veb-cm-image-edit.veb-active .veb-cm-image-edit-icon {
+  border-color: var(--veb-primary);
+  color: var(--veb-primary);
+}
+
+.veb-cm-image-edit-icon svg {
+  width: 14px;
+  height: 14px;
 }
