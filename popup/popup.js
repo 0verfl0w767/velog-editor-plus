@@ -1,4 +1,46 @@
 document.addEventListener('DOMContentLoaded', () => {
+  const shortcutOptions = [...document.querySelectorAll('.shortcut-option')];
+  const shortcutLabel = document.getElementById('shortcut-preview-label');
+  const shortcutKeys = document.getElementById('shortcut-preview-keys');
+  const isMac = /Mac/.test(navigator.platform);
+  let pinnedShortcut = null;
+  let hoveredShortcut = null;
+  let displayedShortcut = null;
+
+  function showShortcut(option = shortcutOptions[0]) {
+    const current = pinnedShortcut ?? option;
+    if (current === displayedShortcut) return;
+    displayedShortcut = current;
+    shortcutLabel.textContent = current.dataset.label ?? current.textContent.trim();
+    shortcutKeys.textContent = isMac ? current.dataset.macKeys : current.dataset.keys;
+  }
+
+  for (const option of shortcutOptions) {
+    option.addEventListener('pointerenter', (event) => {
+      if (event.pointerType === 'touch') return;
+      hoveredShortcut = option;
+      showShortcut(option);
+    });
+    option.addEventListener('pointerleave', () => {
+      if (hoveredShortcut !== option) return;
+      hoveredShortcut = null;
+      const focused = document.activeElement;
+      showShortcut(shortcutOptions.includes(focused) ? focused : undefined);
+    });
+    option.addEventListener('focus', () => showShortcut(option));
+    option.addEventListener('blur', (event) => {
+      if (!shortcutOptions.includes(event.relatedTarget)) showShortcut(hoveredShortcut ?? undefined);
+    });
+    option.addEventListener('click', () => {
+      const unpin = pinnedShortcut === option;
+      pinnedShortcut?.setAttribute('aria-pressed', 'false');
+      pinnedShortcut = unpin ? null : option;
+      pinnedShortcut?.setAttribute('aria-pressed', 'true');
+      showShortcut(option);
+    });
+  }
+  showShortcut();
+
   const toggleClean = document.getElementById('toggle-clean');
   const toggleFloating = document.getElementById('toggle-floating');
   const toggleStatus = document.getElementById('toggle-status');

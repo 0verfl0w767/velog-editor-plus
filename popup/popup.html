@@ -117,28 +117,60 @@
     input:checked + .slider:before {
       transform: translateX(18px);
     }
-    .shortcut-list {
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-      font-size: 0.77rem;
+    .shortcut-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 4px;
     }
-    .shortcut-item {
+    .shortcut-option {
+      min-height: 28px;
+      padding: 3px 4px;
+      border: 1px solid #e9ecef;
+      border-radius: 6px;
+      background: #f8f9fa;
+      color: #343a40;
+      font-family: inherit;
+      font-size: 0.75rem;
+      line-height: 1.25;
+      cursor: pointer;
+    }
+    .shortcut-option:hover,
+    .shortcut-option:focus-visible {
+      background: #f1faf7;
+      border-color: #8ce4c7;
+    }
+    .shortcut-option:focus-visible {
+      outline: 2px solid #087f5b;
+      outline-offset: 1px;
+    }
+    .shortcut-option[aria-pressed="true"] {
+      background: #dff7ee;
+      border-color: #74c9ad;
+      color: #075b43;
+      font-weight: 700;
+    }
+    .shortcut-preview {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      color: #495057;
-    }
-    kbd {
+      gap: 6px;
+      min-height: 32px;
+      margin-top: 8px;
+      padding: 4px 6px;
       background: #f1f3f5;
-      border: 1px solid #dee2e6;
-      border-bottom-width: 2px;
-      border-radius: 5px;
-      padding: 2px 6px;
-      font-size: 0.7rem;
-      font-family: monospace;
-      color: #212529;
-      font-weight: 600;
+      border-radius: 6px;
+      color: #343a40;
+      font-size: 0.72rem;
+      line-height: 1.3;
+    }
+    .shortcut-preview > span {
+      flex-shrink: 0;
+      white-space: nowrap;
+    }
+    .shortcut-preview kbd {
+      font: inherit;
+      font-weight: 700;
+      text-align: right;
     }
     .btn-group {
       display: flex;
@@ -233,58 +265,37 @@
     </div>
   </div>
 
-  <div class="card">
-    <div class="card-title">
-      <svg viewBox="0 0 24 24"><path d="M20 5H4c-1.1 0-1.99.9-1.99 2L2 17c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm-9 3h2v2h-2V8zm0 3h2v2h-2v-2zM8 8h2v2H8V8zm0 3h2v2H8v-2zm-1 2H5v-2h2v2zm0-3H5V8h2v2zm9 7H8v-2h8v2zm0-4h-2v-2h2v2zm0-3h-2V8h2v2zm3 3h-2v-2h2v2zm0-3h-2V8h2v2z"/></svg>
-      <span>빠른 단축키 안내</span>
+  <section class="card" aria-labelledby="shortcuts-title">
+    <h2 class="card-title" id="shortcuts-title">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 5H4c-1.1 0-1.99.9-1.99 2L2 17c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm-9 3h2v2h-2V8zm0 3h2v2h-2v-2zM8 8h2v2H8V8zm0 3h2v2H8v-2zm-1 2H5v-2h2v2zm0-3H5V8h2v2zm9 7H8v-2h8v2zm0-4h-2v-2h2v2zm0-3h-2V8h2v2zm3 3h-2v-2h2v2zm0-3h-2V8h2v2z"/></svg>
+      <span>단축키</span>
+    </h2>
+    <div class="shortcut-grid">
+      <button type="button" class="shortcut-option" aria-pressed="false" data-keys="Ctrl + B" data-mac-keys="⌘ Command + B">굵게</button>
+      <button type="button" class="shortcut-option" aria-pressed="false" data-keys="Ctrl + I" data-mac-keys="⌘ Command + I">기울임</button>
+      <button type="button" class="shortcut-option" aria-pressed="false" data-keys="Ctrl + U" data-mac-keys="⌘ Command + U">밑줄</button>
+      <button type="button" class="shortcut-option" aria-pressed="false"
+        data-keys="Ctrl + Shift + X" data-mac-keys="⌘ Command + ⇧ Shift + X">취소선</button>
+      <button type="button" class="shortcut-option" aria-pressed="false"
+        data-keys="Ctrl + Shift + K" data-mac-keys="⌘ Command + ⇧ Shift + K">인라인 코드</button>
+      <button type="button" class="shortcut-option" aria-pressed="false"
+        data-label="H2·H3·H4" data-keys="Alt + Shift + [2, 3, 4]" data-mac-keys="⌃ Control + ⌥ Option + [2, 3, 4]">소제목</button>
+      <button type="button" class="shortcut-option" aria-pressed="false"
+        data-label="최근 글자색" data-keys="Alt + C" data-mac-keys="⌥ Option + C">글자색</button>
+      <button type="button" class="shortcut-option" aria-pressed="false"
+        data-label="최근 형광펜" data-keys="Alt + H" data-mac-keys="⌥ Option + H">형광펜</button>
+      <button type="button" class="shortcut-option" aria-pressed="false"
+        data-label="링크 삽입·수정" data-keys="Ctrl + K" data-mac-keys="⌘ Command + K">링크</button>
+      <button type="button" class="shortcut-option" aria-pressed="false"
+        data-label="HTML 태그 숨김·보임" data-keys="Alt + V" data-mac-keys="⌥ Option + V">HTML 태그</button>
+      <button type="button" class="shortcut-option" aria-pressed="false"
+        data-label="빈 줄 삽입" data-keys="Alt + Enter" data-mac-keys="⌥ Option + ↩ Return">빈 줄</button>
     </div>
-    <div class="shortcut-list">
-      <div class="shortcut-item">
-        <span>HTML 태그 숨김 / 보임 전환</span>
-        <kbd>Alt + V</kbd>
-      </div>
-      <div class="shortcut-item">
-        <span>선택한 본문 굵게 적용 / 해제</span>
-        <kbd>⌘B / Ctrl+B</kbd>
-      </div>
-      <div class="shortcut-item">
-        <span>기울임</span>
-        <kbd>⌘I / Ctrl+I</kbd>
-      </div>
-      <div class="shortcut-item">
-        <span>밑줄 (출간 후에도 유지)</span>
-        <kbd>⌘U / Ctrl+U</kbd>
-      </div>
-      <div class="shortcut-item">
-        <span>취소선</span>
-        <kbd>⌘⇧X / Ctrl+Shift+X</kbd>
-      </div>
-      <div class="shortcut-item">
-        <span>인라인 코드</span>
-        <kbd>⌘⇧K / Ctrl+Shift+K</kbd>
-      </div>
-      <div class="shortcut-item">
-        <span>링크 삽입·수정</span>
-        <kbd>⌘K / Ctrl+K</kbd>
-      </div>
-      <div class="shortcut-item">
-        <span>소제목 H2·H3·H4</span>
-        <kbd>⌃⌥2/3/4 / Alt+Shift+2/3/4</kbd>
-      </div>
-      <div class="shortcut-item">
-        <span>최근 글자색 적용</span>
-        <kbd>Alt + C</kbd>
-      </div>
-      <div class="shortcut-item">
-        <span>최근 형광펜 적용</span>
-        <kbd>Alt + H</kbd>
-      </div>
-      <div class="shortcut-item">
-        <span>빈 줄 여백 (&lt;br/&gt;) 삽입</span>
-        <kbd>Alt + Enter</kbd>
-      </div>
+    <div class="shortcut-preview" role="status">
+      <span id="shortcut-preview-label">굵게</span>
+      <kbd id="shortcut-preview-keys">Ctrl + B</kbd>
     </div>
-  </div>
+  </section>
 
   <div class="btn-group">
     <button type="button" class="btn btn-primary" id="btn-open-velog">
