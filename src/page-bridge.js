@@ -172,11 +172,13 @@
   }
 
   // Follow list indentation and quote markers before interpreting block syntax.
-  // Leaving a container also ends its fenced code or HTML comment.
+  // Leaving a container also ends its fenced code or literal HTML.
   function* markdownLines(doc, firstLine = doc.firstLine(), lastLine = doc.lastLine()) {
     const containers = []; // Zero for a quote, indentation width for a list item.
+    const rawOpening = /^ {0,3}<(?:pre|script|style|textarea)(?=[ \t>]|$)/i;
+    const rawClosing = /<\/(?:pre|script|style|textarea)>/i;
     let fence = '';
-    let comment = false;
+    let htmlEnd = null;
     for (let line = doc.firstLine(); line <= lastLine; line++) {
       const text = doc.getLine(line);
       let offset = 0;
@@ -196,14 +198,16 @@
         }
         depth++;
       }
-      if (depth !== containers.length) {
+      const closedContainer = depth !== containers.length;
+      if (closedContainer) {
         containers.length = depth;
         fence = '';
-        comment = false;
+        htmlEnd = null;
       }
 
+      const continuationOffset = offset;
       let listItem = false;
-      if (!fence && !comment) {
+      if (!fence && !htmlEnd) {
         while (offset < text.length) {
           const marker = /^ {0,3}(?:>[ \t]?|(?:[-+*]|\d{1,9}[.)])(?:[ \t]{1,4}(?![ \t])|[ \t]|$))/.exec(text.slice(offset));
           if (!marker) break;
@@ -218,10 +222,12 @@
       if (fence) {
         const delimiter = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(content);
         if (delimiter?.[1].startsWith(fence)) fence = '';
-      } else if (comment) {
-        comment = !content.includes('-->');
+      } else if (htmlEnd) {
+        if (htmlEnd.test(content)) htmlEnd = null;
       } else if (/^ {0,3}<!--/.test(content)) {
-        comment = !content.includes('-->', content.indexOf('<!--') + 4);
+        if (!content.includes('-->', content.indexOf('<!--') + 4)) htmlEnd = /-->/;
+      } else if (rawOpening.test(content)) {
+        if (!rawClosing.test(content)) htmlEnd = rawClosing;
       } else {
         const opener = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(content);
         if (opener && (opener[1][0] === '~' || !opener[2].includes('`'))) {
@@ -230,7 +236,9 @@
           literal = /^(?: {4}|\t)\s*\S/.test(content);
         }
       }
-      if (line >= firstLine) yield { line, text, offset, literal, listItem };
+      if (line >= firstLine) {
+        yield { line, text, offset, literal, listItem, continuationOffset, closedContainer };
+      }
     }
   }
 
@@ -742,11 +750,76 @@
     return { start, end, level: hashes.length, closing };
   }
 
+  function isHeadingParagraph(block) {
+    if (block.literal || headingBounds(block.text, block.offset).level) return false;
+    const text = block.text.slice(block.offset).trim();
+    return Boolean(text) && !/^(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$/.test(text) &&
+      !/^\[[^\]]+\]:/.test(text);
+  }
+
+  function headingTarget(doc, line) {
+    const blocks = markdownLines(doc);
+    const paragraph = [];
+    let current;
+    for (const block of blocks) {
+      if (block.line === line) current = block;
+      if (block.closedContainer || block.literal) paragraph.length = 0;
+      // Read continuations before new list markers: a lone "-" can underline a heading.
+      const underline = paragraph.length && /^ {0,3}(=+|-+)[ \t]*$/.exec(
+        block.text.slice(block.continuationOffset)
+      );
+      if (underline) {
+        if (current && paragraph[0].line <= line) {
+          return {
+            current,
+            paragraph,
+            delimiter: block,
+            level: underline[1][0] === '=' ? 1 : 2,
+            next: blocks.next().value,
+          };
+        }
+        paragraph.length = 0;
+      } else {
+        if (block.offset !== block.continuationOffset) paragraph.length = 0;
+        if (isHeadingParagraph(block)) paragraph.push(block);
+        else paragraph.length = 0;
+      }
+      if (current && (!paragraph.length || paragraph[0].line > line)) break;
+    }
+    return { current };
+  }
+
+  function toggleSetextHeading(doc, target, level) {
+    const { paragraph, delimiter, next } = target;
+    const end = { line: delimiter.line, ch: delimiter.text.length };
+    if (target.level === level) {
+      const last = paragraph.at(-1);
+      const joinsNextParagraph = next && next.offset === next.continuationOffset &&
+        isHeadingParagraph(next);
+      const separator = joinsNextParagraph
+        ? '\n' + delimiter.text.slice(0, delimiter.continuationOffset).trimEnd()
+        : '';
+      doc.replaceRange(separator, { line: last.line, ch: last.text.length }, end);
+      return;
+    }
+
+    const first = paragraph[0];
+    const { start } = headingBounds(first.text, first.offset);
+    const label = paragraph.map(({ text, offset }) => text.slice(offset).trim()).join(' ')
+      .replace(/([ \t]+)(#+)$/, '$1\\$2');
+    doc.replaceRange('#'.repeat(level) + ' ' + label, { line: first.line, ch: start }, end);
+  }
+
   function toggleHeading(cm, level) {
     if (![2, 3, 4].includes(level)) return;
     const doc = cm.getDoc();
     const line = doc.getCursor().line;
-    const [block] = markdownLines(doc, line, line);
+    const target = headingTarget(doc, line);
+    if (target.delimiter) {
+      toggleSetextHeading(doc, target, level);
+      return;
+    }
+    const block = target.current;
     if (block.literal) return;
     const heading = headingBounds(block.text, block.offset);
     const remove = heading.level === level;

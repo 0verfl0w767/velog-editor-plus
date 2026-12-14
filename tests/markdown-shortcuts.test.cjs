@@ -87,6 +87,46 @@ function runShortcuts(platform) {
     assert.equal(await heading('## 제목 ##', 0, 3), '### 제목 ##');
   });
 
+  test('HTML 원문 블록에서 소제목 단축키를 막고 블록 뒤 문단은 편집한다', async () => {
+    for (const block of [
+      '<pre>\nconst n = 1;\n~~~\n</pre>',
+      '> <PRE class="example">\n> ~~~\n> </PRE>',
+      '- <textarea>\n  ~~~\n  </textarea>',
+      '<pre>예시</pre>',
+    ]) {
+      const source = block + '\n본문';
+      const lineCount = block.split('\n').length;
+      for (let line = 0; line < lineCount; line++) {
+        assert.equal(await heading(source, line), source);
+      }
+      const result = await heading(source, lineCount);
+      assert.equal(result, block + '\n## 본문');
+      assert.match(md.render(result), /<h2>본문<\/h2>/);
+    }
+  });
+
+  test('밑줄형 소제목 해제 시 제목과 밑줄이 있던 줄을 같은 단축키로 처리한다', async () => {
+    const source = '제목\n---\n\n뒤 문장';
+    assert.equal(await heading(source, 0), '제목\n\n뒤 문장');
+    const removed = await heading(source, 1);
+    assert.equal(removed, '제목\n\n뒤 문장');
+    assert.equal(md.render(removed), '<p>제목</p>\n<p>뒤 문장</p>\n');
+    await page.evaluate(() => cm.undo());
+    assert.equal(await page.evaluate(() => cm.getValue()), source);
+    assert.equal(await heading('제목\n-\n뒤 문장', 1), '제목\n\n뒤 문장');
+    assert.equal(await heading('> - 제목\n>   ---', 1), '> - 제목');
+    const quote = await heading('> 제목\n> ---\n뒤 문장', 0);
+    assert.equal(md.render(quote), '<blockquote>\n<p>제목</p>\n</blockquote>\n<p>뒤 문장</p>\n');
+    assert.equal(await heading('제목\n\n---', 0), '## 제목\n\n---');
+  });
+
+  test('밑줄형 소제목의 수준을 바꾸면 밑줄과 원래 구조를 정리한다', async () => {
+    assert.equal(await heading('제목\n===\n\n본문', 0), '## 제목\n\n본문');
+    const result = await heading('> - 첫 줄\n>   둘째 줄 #\n>   ---', 1, 3);
+    assert.equal(result, '> - ### 첫 줄 둘째 줄 \\#');
+    assert.match(md.render(result), /<h3>첫 줄 둘째 줄 #<\/h3>/);
+  });
+
   async function link(text, start, end) {
     await select(text, start, end);
     await page.keyboard.press(mod + 'k');
