@@ -198,22 +198,10 @@
   let activePopover = null;
   let activePopoverAnchor = null;
   const imageEditButtonSelector = '.veb-cm-image-edit';
+  const editorSelector = '.CodeMirror, [data-write-editor] .cm-editor';
+  let mountedEditor = null;
   let floatingBarEl = null;
   let statusBarEl = null;
-
-  function injectPageBridge() {
-    if (document.getElementById('veb-page-bridge-script')) return;
-    if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.getURL) {
-      const script = document.createElement('script');
-      script.id = 'veb-page-bridge-script';
-      script.src = chrome.runtime.getURL('src/page-bridge.js');
-      script.addEventListener('load', () => {
-        sendBridgeCommand('setCleanMode', { enabled: settings.cleanMode });
-        sendBridgeCommand('getState', { includeStats: true });
-      });
-      (document.head || document.documentElement).appendChild(script);
-    }
-  }
 
   function sendBridgeCommand(action, params = {}) {
     document.documentElement.dataset.vebResult = '';
@@ -665,7 +653,7 @@
 
   document.addEventListener('veb:edit-image', event => {
     const button = event.target.closest?.(imageEditButtonSelector);
-    if (!button?.closest('.CodeMirror')) return;
+    if (!button?.closest(editorSelector)) return;
     hideFloatingBar();
     openPopover(button, pop => buildImagePopover(pop, event.detail));
     activePopover?.querySelector('.veb-image-choice[aria-pressed="true"]')?.focus();
@@ -1023,11 +1011,6 @@
     updateStatusBarVisibility();
     updateCleanModeButtonUI();
 
-    setTimeout(() => {
-      sendBridgeCommand('setCleanMode', { enabled: settings.cleanMode });
-      sendBridgeCommand('getState', { includeStats: true });
-      updateCleanModeButtonUI();
-    }, 150);
   }
 
   function toggleCleanMode() {
@@ -1262,12 +1245,12 @@
       if (
         target &&
         (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA') &&
-        !target.closest('.CodeMirror')
+        !target.closest(editorSelector)
       ) {
         return;
       }
 
-      if (target?.closest?.('.CodeMirror') && handleEditorShortcut(e)) return;
+      if (target?.closest?.(editorSelector) && handleEditorShortcut(e)) return;
 
       // Ctrl/Cmd + U -> Underline
       if (isMod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'u') {
@@ -1316,13 +1299,16 @@
   function checkAndMount() {
     if (activePopoverAnchor && !activePopoverAnchor.isConnected) closePopover();
     const toolbar = document.getElementById('toolbar');
-    const cm = document.querySelector('.CodeMirror');
-    if (toolbar && cm) {
-      injectPageBridge();
-      if (!document.getElementById('veb-toolbar-group')) {
+    const editor = document.querySelector(editorSelector);
+    if (toolbar && editor) {
+      if (!toolbar.querySelector('#veb-toolbar-group')) {
         createToolbarButtons(toolbar);
       }
-    } else if (!cm) {
+      if (mountedEditor !== editor && sendBridgeCommand('setCleanMode', { enabled: settings.cleanMode }).ready) {
+        mountedEditor = editor;
+      }
+    } else if (!editor) {
+      mountedEditor = null;
       // Clean up floating elements when navigating away from /write in SPA
       if (activePopover) closePopover();
       hideFloatingBar();

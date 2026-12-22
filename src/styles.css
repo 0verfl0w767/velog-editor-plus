@@ -695,7 +695,8 @@
   color: var(--veb-primary);
 }
 
-.CodeMirror pre.CodeMirror-line:has(.veb-cm-image) {
+.CodeMirror pre.CodeMirror-line:has(.veb-cm-image),
+.cm-editor .cm-line:has(.veb-cm-image) {
   text-align: center;
 }
 

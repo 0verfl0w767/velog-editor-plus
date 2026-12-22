@@ -1,11 +1,54 @@
 // 실제 CodeMirror 선택 영역과 마크다운 렌더링으로 단축키 회귀를 검사한다.
-// npm install --no-save --package-lock=false playwright@1.56.1 codemirror@5.65.16 markdown-it@14.1.0
+// npm install --no-save --package-lock=false playwright@1.56.1 codemirror@5.65.16 markdown-it@14.1.0 esbuild@0.25.12 @codemirror/view@6.44.4 @codemirror/state@6.7.6 @codemirror/commands@6.10.3
 // node --test tests/markdown-shortcuts.test.cjs (Google Chrome 필요)
 const { after, before, describe, test } = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const { chromium } = require('playwright');
+const { buildSync } = require('esbuild');
 const md = require('markdown-it')({ html: true });
+const cm6Fixture = buildSync({
+  bundle: true,
+  write: false,
+  stdin: {
+    resolveDir: __dirname,
+    contents: `
+      import { EditorView, placeholder, keymap } from '@codemirror/view';
+      import { Compartment, Transaction } from '@codemirror/state';
+      import { defaultKeymap, history, historyKeymap, isolateHistory, undo } from '@codemirror/commands';
+      const historyExtension = new Compartment();
+      const view = new EditorView({
+        parent: document.querySelector('#editor'),
+        extensions: [historyExtension.of(history()), placeholder('본문'), keymap.of([...defaultKeymap, ...historyKeymap])],
+      });
+      const index = ({ line, ch }) => view.state.doc.line(line + 1).from + ch;
+      const position = offset => {
+        const row = view.state.doc.lineAt(offset);
+        return { line: row.number - 1, ch: offset - row.from };
+      };
+      window.cm = {
+        getValue: () => view.state.doc.toString(),
+        setValue(text) {
+          view.dispatch({
+            changes: { from: 0, to: view.state.doc.length, insert: text },
+            annotations: [Transaction.addToHistory.of(false), isolateHistory.of('full')],
+          });
+        },
+        clearHistory() {
+          view.dispatch({ effects: historyExtension.reconfigure([]) });
+          view.dispatch({ effects: historyExtension.reconfigure(history()) });
+        },
+        focus: () => view.focus(),
+        undo: () => undo(view),
+        indexFromPos: index,
+        posFromIndex: position,
+        getCursor: side => position(view.state.selection.main[side === 'start' ? 'from' : 'to']),
+        setCursor: pos => view.dispatch({ selection: { anchor: index(pos) } }),
+        setSelection: (anchor, head) => view.dispatch({ selection: { anchor: index(anchor), head: index(head) } }),
+      };
+    `,
+  },
+}).outputFiles[0].text;
 
 let browser;
 before(async () => {
@@ -13,11 +56,13 @@ before(async () => {
 });
 after(async () => browser?.close());
 
-for (const platform of ['MacIntel', 'Win32']) {
-  describe(platform, () => runShortcuts(platform));
+for (const editorVersion of [5, 6]) {
+  for (const platform of ['MacIntel', 'Win32']) {
+    describe('CodeMirror ' + editorVersion + ' / ' + platform, () => runShortcuts(platform, editorVersion));
+  }
 }
 
-function runShortcuts(platform) {
+function runShortcuts(platform, editorVersion) {
   const mac = platform === 'MacIntel';
   const mod = mac ? 'Meta+' : 'Control+';
   const headingKeys = mac ? 'Control+Alt+Digit' : 'Alt+Shift+Digit';
@@ -30,13 +75,17 @@ function runShortcuts(platform) {
       contentType: 'image/png',
       body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jH1sAAAAASUVORK5CYII=', 'base64'),
     }));
-    await page.setContent('<div id="toolbar"></div><div id="editor"></div>');
-    await page.addScriptTag({ path: require.resolve('codemirror') });
+    await page.setContent('<div id="toolbar"></div><div id="editor" data-write-editor></div>');
     await page.evaluate(platform => {
       Object.defineProperty(navigator, 'platform', { value: platform });
-      window.cm = CodeMirror(document.querySelector('#editor'));
     }, platform);
-    for (const file of ['page-bridge.js', 'content.js']) {
+    if (editorVersion === 6) {
+      await page.addScriptTag({ content: cm6Fixture });
+    } else {
+      await page.addScriptTag({ path: require.resolve('codemirror') });
+      await page.evaluate(() => { window.cm = CodeMirror(document.querySelector('#editor')); });
+    }
+    for (const file of ['codemirror6.js', 'page-bridge.js', 'content.js']) {
       await page.addScriptTag({ path: path.join(__dirname, '../src', file) });
     }
   });
@@ -57,6 +106,37 @@ function runShortcuts(platform) {
     await page.keyboard.press(headingKeys + level);
     return page.evaluate(() => cm.getValue());
   }
+
+  async function undoLink() {
+    // CM6 groups replacing the selected URL with creating the link.
+    await page.evaluate(steps => {
+      for (let i = 0; i < steps; i++) cm.undo();
+    }, editorVersion === 6 ? 1 : 2);
+  }
+
+  test('태그 표시 전환과 본문 서식은 문서와 글자 수를 유지한다', async () => {
+    const source = '<span style="color: #fa5252;">본문</span>';
+    const position = source.indexOf('본문');
+    await select(source, position, position + 2);
+    await page.locator('.veb-cm-styled-inline').waitFor();
+    assert.equal(await page.locator('#veb-stat-chars').textContent(), '2');
+    await page.keyboard.press('Alt+v');
+    await page.locator('.veb-cm-styled-inline').waitFor({ state: 'detached' });
+    assert.equal(await page.evaluate(() => cm.getValue()), source);
+    await page.keyboard.press('Alt+v');
+    await page.locator('.veb-cm-styled-inline').waitFor();
+    assert.equal(await page.evaluate(() => cm.getValue()), source);
+  });
+
+  test('숨긴 태그 경계에서 삭제하고 실행 취소해도 서식 태그 쌍이 유지된다', async () => {
+    const source = '<span style="color: #fa5252;">본문</span>';
+    await select(source, source.length, source.length);
+    await page.locator('.veb-cm-styled-inline').waitFor();
+    await page.keyboard.press('Backspace');
+    assert.equal(await page.evaluate(() => cm.getValue()), source.replace('본문', '본'));
+    await page.evaluate(() => cm.undo());
+    assert.equal(await page.evaluate(() => cm.getValue()), source);
+  });
 
   for (const block of [
     '- ```js\n  code\n  ```',
@@ -258,7 +338,7 @@ function runShortcuts(platform) {
   test('일반 줄바꿈, 문단, 부분 선택 및 실행 취소', async () => {
     const source = '첫 줄\n둘째 줄\n\n마지막';
     assert.equal(await link(source), '[첫 줄\n둘째 줄](https://new.test)\n\n[마지막](https://new.test)');
-    await page.evaluate(() => { cm.undo(); cm.undo(); });
+    await undoLink();
     assert.equal(await page.evaluate(() => cm.getValue()), source);
     assert.equal(await link('- 앞 뒤', 2, 3), '- [앞](https://new.test) 뒤');
   });
@@ -281,7 +361,7 @@ function runShortcuts(platform) {
     const source = '## 제목 ##\n\n- [x] 첫째\n- [ ] 둘째\n\n~~~\ncode\n~~~';
     const expected = '## [제목](https://new.test) ##\n\n- [x] [첫째](https://new.test)\n- [ ] [둘째](https://new.test)\n\n~~~\ncode\n~~~';
     assert.equal(await link(source), expected);
-    await page.evaluate(() => { cm.undo(); cm.undo(); });
+    await undoLink();
     assert.equal(await page.evaluate(() => cm.getValue()), source);
   });
 
