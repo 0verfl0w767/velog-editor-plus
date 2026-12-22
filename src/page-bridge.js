@@ -1,7 +1,5 @@
 /**
- * Velog Editor Plus - MAIN World CodeMirror 5 Bridge
- * Runs in the page context to directly access `.CodeMirror.CodeMirror`.
- * Includes HTML Tag Hiding (Clean View) using CodeMirror 5's `doc.markText`.
+ * Velog Editor Plus - page-side bridge for CodeMirror 5 and 6.
  */
 (function () {
   if (window.__VEB_BRIDGE_INITIALIZED__) return;
@@ -17,12 +15,10 @@
   const styledSpanPattern = /^<span\s+style="([^"]*)"\s*>$/i;
 
   function getCM() {
-    const cmEl = document.querySelector('.CodeMirror');
-    if (cmEl && cmEl.CodeMirror) {
-      ensureHooked(cmEl.CodeMirror);
-      return cmEl.CodeMirror;
-    }
-    return null;
+    const modern = document.querySelector('[data-write-editor] .cm-editor');
+    const cm = window.__VEB_GET_CM6__?.(modern) ?? document.querySelector('.CodeMirror')?.CodeMirror;
+    if (cm) ensureHooked(cm);
+    return cm ?? null;
   }
 
   function ensureHooked(cm) {
@@ -30,6 +26,7 @@
     hookedCm = cm;
 
     const emitActivity = () => {
+      if (hookedCm !== cm) return;
       try {
         const state = buildState(cm, false);
         window.dispatchEvent(
@@ -44,6 +41,7 @@
     cm.on('beforeChange', adjustStyledEdit);
 
     cm.on('changes', () => {
+      if (hookedCm !== cm) return;
       if (imageEditSession?.cm === cm) imageEditSession = null;
       try {
         refreshCleanViewMarkers(cm);
@@ -520,25 +518,14 @@
     const selEnd = doc.getCursor('end');
     const currentLine = doc.getLine(cursor.line) || '';
 
-    let coords = null;
-    if (selection && selection.length > 0) {
-      const startCoord = cm.cursorCoords(selStart, 'window');
-      const endCoord = cm.cursorCoords(selEnd, 'window');
-      coords = {
-        left: Math.min(startCoord.left, endCoord.left),
-        right: Math.max(startCoord.left, endCoord.left),
-        top: Math.min(startCoord.top, endCoord.top),
-        bottom: Math.max(startCoord.bottom, endCoord.bottom),
-      };
-    } else {
-      const curCoord = cm.cursorCoords(cursor, 'window');
-      coords = {
-        left: curCoord.left,
-        right: curCoord.left,
-        top: curCoord.top,
-        bottom: curCoord.bottom,
-      };
-    }
+    const startCoord = cm.cursorCoords(selStart, 'window');
+    const endCoord = selection ? cm.cursorCoords(selEnd, 'window') : startCoord;
+    const coords = startCoord && endCoord ? {
+      left: Math.min(startCoord.left, endCoord.left),
+      right: Math.max(startCoord.left, endCoord.left),
+      top: Math.min(startCoord.top, endCoord.top),
+      bottom: Math.max(startCoord.bottom, endCoord.bottom),
+    } : null;
 
     const result = {
       ready: true,
