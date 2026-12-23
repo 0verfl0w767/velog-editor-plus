@@ -243,7 +243,7 @@
       <span>에디터 UI 설정</span>
     </div>
     <div class="toggle-row">
-      <span>에디터 내 HTML 태그 숨김</span>
+      <span>HTML 태그와 KaTeX 구문 숨김</span>
       <label class="switch">
         <input type="checkbox" id="toggle-clean" checked />
         <span class="slider"></span>
@@ -273,7 +273,12 @@
     <div class="shortcut-grid">
       <button type="button" class="shortcut-option" aria-pressed="false" data-keys="Ctrl + B" data-mac-keys="⌘ Command + B">굵게</button>
       <button type="button" class="shortcut-option" aria-pressed="false" data-keys="Ctrl + I" data-mac-keys="⌘ Command + I">기울임</button>
-      <button type="button" class="shortcut-option" aria-pressed="false" data-keys="Ctrl + U" data-mac-keys="⌘ Command + U">밑줄</button>
+      <button type="button" class="shortcut-option" aria-pressed="false"
+        data-label="밑줄 · KaTeX" data-keys="Ctrl + U" data-mac-keys="⌘ Command + U">밑줄</button>
+      <button type="button" class="shortcut-option" aria-pressed="false"
+        data-label="글자색 · KaTeX" data-keys="Alt + C" data-mac-keys="⌥ Option + C">글자색</button>
+      <button type="button" class="shortcut-option" aria-pressed="false"
+        data-label="형광펜 · KaTeX" data-keys="Alt + H" data-mac-keys="⌥ Option + H">형광펜</button>
       <button type="button" class="shortcut-option" aria-pressed="false"
         data-keys="Ctrl + Shift + X" data-mac-keys="⌘ Command + ⇧ Shift + X">취소선</button>
       <button type="button" class="shortcut-option" aria-pressed="false"
@@ -281,13 +286,9 @@
       <button type="button" class="shortcut-option" aria-pressed="false"
         data-label="H2·H3·H4" data-keys="Alt + Shift + [2, 3, 4]" data-mac-keys="⌃ Control + ⌥ Option + [2, 3, 4]">소제목</button>
       <button type="button" class="shortcut-option" aria-pressed="false"
-        data-label="최근 글자색" data-keys="Alt + C" data-mac-keys="⌥ Option + C">글자색</button>
-      <button type="button" class="shortcut-option" aria-pressed="false"
-        data-label="최근 형광펜" data-keys="Alt + H" data-mac-keys="⌥ Option + H">형광펜</button>
-      <button type="button" class="shortcut-option" aria-pressed="false"
         data-label="링크 삽입·수정" data-keys="Ctrl + K" data-mac-keys="⌘ Command + K">링크</button>
       <button type="button" class="shortcut-option" aria-pressed="false"
-        data-label="HTML 태그 숨김·보임" data-keys="Alt + V" data-mac-keys="⌥ Option + V">HTML 태그</button>
+        data-label="HTML·KaTeX 원문 숨김·보임" data-keys="Alt + V" data-mac-keys="⌥ Option + V">원문 표시</button>
       <button type="button" class="shortcut-option" aria-pressed="false"
         data-label="빈 줄 삽입" data-keys="Alt + Enter" data-mac-keys="⌥ Option + ↩ Return">빈 줄</button>
     </div>

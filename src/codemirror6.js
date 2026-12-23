@@ -267,7 +267,7 @@
 
       const changes = [];
       let adjusted = false;
-      transaction.changes.iterChanges((from, to, _newFrom, _newTo, inserted) => {
+      transaction.changes.iterChanges((from, to, _newFrom, newTo, inserted) => {
         let change = { from, to, insert: inserted };
         this.emit('beforeChange', {
           from: this.posFromIndex(from),
@@ -278,6 +278,9 @@
             adjusted = true;
             change = { from: this.indexFromPos(start), to: this.indexFromPos(end), insert: lines.join('\n') };
           },
+        placeCursorAfter: () => {
+          if (change) change.cursorAt = newTo;
+        },
           cancel: () => {
             adjusted = true;
             change = null;
@@ -290,9 +293,16 @@
       if (changes.some((change, i) => i > 0 && changes[i - 1].to > change.from)) return [];
       const updated = transaction.startState.changes(changes);
       const mapping = transaction.changes.invertedDesc.composeDesc(updated.desc);
+      const originalSelection = transaction.newSelection;
+      const EditorSelection = originalSelection.constructor;
+      const selection = EditorSelection.create(originalSelection.ranges.map(range => {
+        const insertion = range.empty && changes.find(change => change.cursorAt === range.head);
+        if (!insertion) return range.map(mapping);
+        return EditorSelection.cursor(updated.mapPos(insertion.from, -1) + insertion.insert.length);
+      }), originalSelection.mainIndex);
       return {
         changes: updated,
-        selection: transaction.newSelection.map(mapping),
+        selection,
         effects: transaction.effects.map(effect => effect.map(mapping)).filter(Boolean),
         userEvent: transaction.annotation(transaction.constructor.userEvent),
         scrollIntoView: transaction.scrollIntoView,

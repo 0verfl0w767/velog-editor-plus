@@ -13,13 +13,33 @@
     codeTag: '<svg viewBox="0 0 24 24"><path d="M9.4 16.6L4.8 12l4.6-4.6L8 6l-6 6 6 6 1.4-1.4zm5.2 0l4.6-4.6-4.6-4.6L16 6l6 6-6 6-1.4-1.4z"/></svg>',
     table: '<svg viewBox="0 0 24 24"><path d="M20 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h15c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 2v3H5V5h15zm-5 14h-5v-9h5v9zM5 10h3v9H5v-9zm12 9v-9h3v9h-3z"/></svg>',
     addBox: '<svg viewBox="0 0 24 24"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-2 10h-4v4h-2v-4H7v-2h4V7h2v4h4v2z"/></svg>',
-    enter: '<svg viewBox="0 0 24 24"><path d="M19 7v4H5.83l3.58-3.59L8 6l-6 6 6 6 1.41-1.41L5.83 13H21V7h-2z"/></svg>',
+    enter: `<svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M19.25 4.75v4.5a5.5 5.5 0 0 1-5.5 5.5h-9m4-4-4 4 4 4"
+        fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>`,
     checkBox: '<svg viewBox="0 0 24 24"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-9 14l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></svg>',
     keyboard: '<svg viewBox="0 0 24 24"><path d="M20 5H4c-1.1 0-1.99.9-1.99 2L2 17c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm-9 3h2v2h-2V8zm0 3h2v2h-2v-2zM8 8h2v2H8V8zm0 3h2v2H8v-2zm-1 2H5v-2h2v2zm0-3H5V8h2v2zm9 7H8v-2h8v2zm0-4h-2v-2h2v2zm0-3h-2V8h2v2zm3 3h-2v-2h2v2zm0-3h-2V8h2v2z"/></svg>',
     divider: '<svg viewBox="0 0 24 24"><path d="M4 11h16v2H4z"/></svg>',
     bold: '<svg viewBox="0 0 24 24"><path d="M15.6 10.79c.97-.67 1.65-1.77 1.65-2.79 0-2.26-1.75-4-4-4H7v14h7.04c2.09 0 3.71-1.7 3.71-3.79 0-1.52-.86-2.82-2.15-3.42zM10 6.5h3c.83 0 1.5.67 1.5 1.5s-.67 1.5-1.5 1.5h-3v-3zm3.5 9H10v-3h3.5c.83 0 1.5.67 1.5 1.5s-.67 1.5-1.5 1.5z"/></svg>',
     italic: '<svg viewBox="0 0 24 24"><path d="M10 4v3h2.21l-3.42 8H6v3h8v-3h-2.21l3.42-8H18V4z"/></svg>',
-    underline: '<svg viewBox="0 0 24 24"><path d="M12 17c3.31 0 6-2.69 6-6V3h-2.5v8c0 1.93-1.57 3.5-3.5 3.5S8.5 12.93 8.5 11V3H6v8c0 3.31 2.69 6 6 6zm-7 2v2h14v-2H5z"/></svg>',
+    underline: `<svg viewBox="0 0 24 24" aria-hidden="true">
+      <g fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M5.75 4.5v5.75a6.25 6.25 0 0 0 12.5 0V4.5"/>
+        <path d="M4.5 20h15"/>
+      </g>
+    </svg>`,
+    textColor: `<svg viewBox="0 0 24 24" aria-hidden="true">
+      <g fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M5.75 16.5 12 4.5l6.25 12M8 12.2h8"/>
+        <path data-veb-text-color-ink d="M4.5 20h15"/>
+      </g>
+    </svg>`,
+    highlight: `<svg viewBox="0 0 24 24" aria-hidden="true">
+      <g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="m9 15-3 3H3l1-3 3-3m0 0 8-8 4 4-8 8z"/>
+        <path data-veb-highlight-ink d="M4.5 21h15" stroke-width="2.8"/>
+      </g>
+    </svg>`,
     strike: '<svg viewBox="0 0 24 24"><path d="M10 19h4v-3h-4v3zM5 4v3h5v3h4V7h5V4H5zM3 14h18v-2H3v2z"/></svg>',
     checkCircle: '<svg viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></svg>',
   };
@@ -28,12 +48,9 @@
   const settings = {
     cleanMode: true,
     floatingToolbar: true,
-    statusBar: true,
     lastTextColor: '#fa5252',
-    lastBgColor: '#fff3bf',
-    lastBgFgColor: '#212529',
-    lastUnderlineStyle: 'solid-current',
-    lastUnderlineColor: '#12b886',
+    lastHighlightColor: '#fff3bf',
+    statusBar: true,
   };
 
   if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
@@ -41,28 +58,20 @@
       [
         'cleanMode',
         'floatingToolbar',
-        'statusBar',
         'lastTextColor',
-        'lastBgColor',
-        'lastBgFgColor',
-        'lastUnderlineStyle',
-        'lastUnderlineColor',
+        'lastHighlightColor',
+        'statusBar',
       ],
       (res) => {
         if (typeof res.cleanMode === 'boolean') settings.cleanMode = res.cleanMode;
         if (typeof res.floatingToolbar === 'boolean') settings.floatingToolbar = res.floatingToolbar;
         if (typeof res.statusBar === 'boolean') settings.statusBar = res.statusBar;
-        if (res.lastTextColor) settings.lastTextColor = sanitizeColorValue(res.lastTextColor, '#fa5252');
-        if (res.lastBgColor) settings.lastBgColor = sanitizeColorValue(res.lastBgColor, '#fff3bf');
-        if (typeof res.lastBgFgColor === 'string') settings.lastBgFgColor = res.lastBgFgColor;
-        if (res.lastUnderlineStyle) settings.lastUnderlineStyle = res.lastUnderlineStyle;
-        if (res.lastUnderlineColor) {
-          settings.lastUnderlineColor = sanitizeColorValue(res.lastUnderlineColor, '#12b886');
-        }
+        settings.lastTextColor = sanitizeColorValue(res.lastTextColor, settings.lastTextColor);
+        settings.lastHighlightColor = sanitizeColorValue(res.lastHighlightColor, settings.lastHighlightColor);
+        syncColorButtons();
         updateStatusBarVisibility();
         sendBridgeCommand('setCleanMode', { enabled: settings.cleanMode });
         updateCleanModeButtonUI();
-        syncToolbarColorBars();
       }
     );
 
@@ -130,60 +139,14 @@
     { name: '퍼플', hex: '#7950f2' },
     { name: '그레이', hex: '#868e96' },
   ];
-
   const HIGHLIGHT_COLORS = [
-    { name: '노란 형광펜', bg: '#fff3bf', fg: '#212529' },
-    { name: '민트 형광펜', bg: '#c3fae8', fg: '#087f5b' },
-    { name: '핑크 형광펜', bg: '#ffdeeb', fg: '#a61e4d' },
-    { name: '블루 형광펜', bg: '#d0ebff', fg: '#1864ab' },
-    { name: '퍼플 형광펜', bg: '#e5dbff', fg: '#5f3dc4' },
-    { name: '그레이 블록', bg: '#f1f3f5', fg: '#495057' },
+    { name: '노랑', hex: '#fff3bf' },
+    { name: '민트', hex: '#c3fae8' },
+    { name: '핑크', hex: '#ffdeeb' },
+    { name: '하늘', hex: '#d0ebff' },
+    { name: '라벤더', hex: '#e5dbff' },
+    { name: '회색', hex: '#f1f3f5' },
   ];
-
-  const UNDERLINE_PRESETS = {
-    'solid-current': {
-      label: '기본 실선',
-      color: 'currentColor',
-      prefix: '<span style="border-width: 0 0 2px 0; border-style: solid;">',
-      suffix: '</span>',
-      swatchStyle: 'border-bottom: 2.5px solid currentColor;',
-    },
-    'solid-mint': {
-      label: '민트 실선',
-      color: '#12b886',
-      prefix: '<span style="border-width: 0 0 2.5px 0; border-style: solid; border-color: #12b886;">',
-      suffix: '</span>',
-      swatchStyle: 'border-bottom: 2.5px solid #12b886;',
-    },
-    'solid-red': {
-      label: '레드 실선',
-      color: '#fa5252',
-      prefix: '<span style="border-width: 0 0 2.5px 0; border-style: solid; border-color: #fa5252;">',
-      suffix: '</span>',
-      swatchStyle: 'border-bottom: 2.5px solid #fa5252;',
-    },
-    'thick-yellow': {
-      label: '노란 형광 밑줄',
-      color: '#ffd43b',
-      prefix: '<span style="border-width: 0 0 5px 0; border-style: solid; border-color: #ffd43b;">',
-      suffix: '</span>',
-      swatchStyle: 'border-bottom: 5px solid #ffd43b;',
-    },
-    'dashed-blue': {
-      label: '블루 점선',
-      color: '#228be6',
-      prefix: '<span style="border-width: 0 0 2px 0; border-style: dashed; border-color: #228be6;">',
-      suffix: '</span>',
-      swatchStyle: 'border-bottom: 2.5px dashed #228be6;',
-    },
-    'double-line': {
-      label: '이중선',
-      color: 'currentColor',
-      prefix: '<span style="border-width: 0 0 4px 0; border-style: double;">',
-      suffix: '</span>',
-      swatchStyle: 'border-bottom: 4px double currentColor;',
-    },
-  };
 
   let latestEditorState = {
     ready: false,
@@ -202,6 +165,7 @@
   let mountedEditor = null;
   let floatingBarEl = null;
   let statusBarEl = null;
+  let toolbarResizeObserver = null;
 
   function sendBridgeCommand(action, params = {}) {
     document.documentElement.dataset.vebResult = '';
@@ -266,10 +230,14 @@
     activePopoverAnchor = anchorEl;
     const pop = document.createElement('div');
     pop.className = 'veb-popover';
+    pop.addEventListener('mousedown', event => {
+      if (event.button === 0 && event.target.closest('.veb-color-swatch')) event.preventDefault();
+    });
     buildContentFn(pop);
     document.body.appendChild(pop);
     positionPopover(anchorEl, pop);
     activePopover = pop;
+    if (!floatingBarEl?.contains(anchorEl)) hideFloatingBar();
   }
 
   function positionPopover(anchorEl, pop) {
@@ -292,87 +260,53 @@
     pop.style.top = `${top}px`;
   }
 
-  function getActiveUnderlineBarColor() {
-    if (settings.lastUnderlineStyle === 'custom') {
-      return settings.lastUnderlineColor || '#12b886';
-    }
-    const preset = UNDERLINE_PRESETS[settings.lastUnderlineStyle];
-    return preset && preset.color ? preset.color : 'currentColor';
-  }
-
-  function syncToolbarColorBars() {
-    const ulBar = document.getElementById('veb-ulcolor-bar');
-    if (ulBar) ulBar.setAttribute('fill', getActiveUnderlineBarColor());
-    const fgBar = document.getElementById('veb-textcolor-bar');
-    if (fgBar) fgBar.setAttribute('fill', settings.lastTextColor);
-    const bgBar = document.getElementById('veb-bgcolor-bar');
-    if (bgBar) bgBar.setAttribute('fill', settings.lastBgColor);
-  }
-
   function toggleInlineFormat(format) {
     sendBridgeCommand('toggleMarkdown', { format });
   }
 
-  function applyUnderline(presetKey) {
-    const key = presetKey || settings.lastUnderlineStyle || 'solid-current';
-    if (key === 'custom') {
-      applyCustomUnderlineColor(settings.lastUnderlineColor || '#12b886');
-      return;
-    }
-    const preset = UNDERLINE_PRESETS[key] || UNDERLINE_PRESETS['solid-current'];
-    saveSetting('lastUnderlineStyle', key);
-    if (preset.color && preset.color !== 'currentColor') {
-      saveSetting('lastUnderlineColor', preset.color);
-    }
-    syncToolbarColorBars();
+  function applyUnderline() {
     sendBridgeCommand('wrapInline', {
-      prefix: preset.prefix,
-      suffix: preset.suffix,
+      math: 'underline',
       placeholder: '밑줄 텍스트',
-      styleKind: 'underline',
     });
   }
 
-  function applyCustomUnderlineColor(rawHex) {
-    const color = sanitizeColorValue(rawHex, settings.lastUnderlineColor || '#12b886');
-    saveSetting('lastUnderlineStyle', 'custom');
-    saveSetting('lastUnderlineColor', color);
-    syncToolbarColorBars();
-    sendBridgeCommand('wrapInline', {
-      prefix: `<span style="border-width: 0 0 2.5px 0; border-style: solid; border-color: ${color};">`,
-      suffix: '</span>',
-      placeholder: '밑줄 텍스트',
-      styleKind: 'underline',
-    });
+  function syncColorButtons() {
+    for (const ink of document.querySelectorAll('[data-veb-text-color-ink]')) {
+      ink.setAttribute('stroke', settings.lastTextColor);
+    }
+    for (const ink of document.querySelectorAll('[data-veb-highlight-ink]')) {
+      ink.setAttribute('stroke', settings.lastHighlightColor);
+    }
   }
 
-  function applyTextColor(rawHex) {
-    const color = sanitizeColorValue(rawHex, settings.lastTextColor || '#fa5252');
+  function applyTextColor(rawColor) {
+    const requested = sanitizeColorValue(rawColor, settings.lastTextColor);
+    const color = CSS.supports('color', requested) ? requested : '#fa5252';
     saveSetting('lastTextColor', color);
-    syncToolbarColorBars();
+    syncColorButtons();
     sendBridgeCommand('wrapInline', {
-      prefix: `<span style="color: ${color};">`,
-      suffix: '</span>',
+      math: 'color',
+      color,
       placeholder: '색상 텍스트',
-      styleKind: 'color',
     });
   }
 
-  function applyHighlight(rawBg, fg) {
-    const bgColor = sanitizeColorValue(rawBg, settings.lastBgColor || '#fff3bf');
-    const fgColor = typeof fg === 'string' ? fg : '';
-    saveSetting('lastBgColor', bgColor);
-    saveSetting('lastBgFgColor', fgColor);
-    syncToolbarColorBars();
-    const styleStr = fgColor
-      ? `background-color: ${bgColor}; color: ${fgColor};`
-      : `background-color: ${bgColor};`;
-    sendBridgeCommand('wrapInline', {
-      prefix: `<span style="${styleStr}">`,
-      suffix: '</span>',
-      placeholder: '형광펜 텍스트',
-      styleKind: 'bg',
-    });
+  function applyHighlight(rawColor) {
+    const requested = sanitizeColorValue(rawColor, settings.lastHighlightColor);
+    const color = CSS.supports('color', requested) ? requested : '#fff3bf';
+    saveSetting('lastHighlightColor', color);
+    syncColorButtons();
+    sendBridgeCommand('wrapInline', { math: 'highlight', color, placeholder: '강조할 텍스트' });
+  }
+
+  function applyInlineCode(placeholder) {
+    if (sendBridgeCommand('getState').hasSelection) toggleInlineFormat('code');
+    else sendBridgeCommand('wrapInline', { prefix: '`', suffix: '`', placeholder });
+  }
+
+  function insertBlankLine() {
+    sendBridgeCommand('insertBlock', { text: '<br/>', ensureNewLine: false });
   }
 
   function bindColorPickerRow(picker, hexInput, applyBtn, onApply) {
@@ -400,77 +334,37 @@
     });
   }
 
-  // =========================================================================
-  // Popover Builders (Pure SVG Icons)
-  // =========================================================================
-
-  function buildUnderlinePopover(pop) {
-    const pickerVal = toPickerHex(settings.lastUnderlineColor, '#12b886');
-
-    pop.innerHTML = `
-      <div class="veb-popover-header">
-        <span>밑줄</span>
-        <span style="font-size:0.7rem;color:var(--veb-primary);font-weight:600;">⌘U / Ctrl+U</span>
-      </div>
-      <div class="veb-color-grid" id="veb-ul-grid"></div>
-      <div class="veb-custom-color-row">
-        <input type="color" class="veb-color-picker-input" id="veb-ul-picker" value="${pickerVal}" />
-        <input type="text" class="veb-text-input" id="veb-ul-hex" value="${pickerVal}" placeholder="#12b886" />
-        <button type="button" class="veb-btn veb-btn-primary" id="veb-ul-apply">적용</button>
-      </div>
-    `;
-
-    const gridEl = pop.querySelector('#veb-ul-grid');
-    Object.entries(UNDERLINE_PRESETS).forEach(([key, preset]) => {
-      const sw = document.createElement('button');
-      sw.type = 'button';
-      sw.className =
-        'veb-color-swatch veb-ul-swatch' +
-        (settings.lastUnderlineStyle === key ? ' veb-ul-active' : '');
-      sw.title = preset.label;
-      sw.innerHTML = `<span class="veb-ul-letter" style="${preset.swatchStyle}">U</span>`;
-      sw.addEventListener('click', () => {
-        applyUnderline(key);
-        closePopover();
-      });
-      gridEl.appendChild(sw);
-    });
-
-    bindColorPickerRow(
-      pop.querySelector('#veb-ul-picker'),
-      pop.querySelector('#veb-ul-hex'),
-      pop.querySelector('#veb-ul-apply'),
-      (val) => applyCustomUnderlineColor(val)
-    );
-  }
-
-  function buildTextColorPopover(pop) {
-    const pickerVal = toPickerHex(settings.lastTextColor, '#fa5252');
+  function buildColorPopover(pop, highlight = false) {
+    const recent = highlight ? settings.lastHighlightColor : settings.lastTextColor;
+    const pickerVal = toPickerHex(recent, highlight ? '#fff3bf' : '#fa5252');
+    const label = highlight ? '형광펜' : '글자색';
+    const onApply = highlight ? applyHighlight : applyTextColor;
 
     pop.innerHTML = `
       <div class="veb-popover-header">
-        <span>글자색</span>
-        <span style="font-size:0.7rem;color:var(--veb-primary);font-weight:600;">Alt + C</span>
+        <span>${label} · KaTeX</span>
+        <span style="font-size:0.7rem;color:var(--veb-primary);font-weight:600;">Alt + ${highlight ? 'H' : 'C'}</span>
       </div>
       <div class="veb-color-grid" id="veb-fg-grid"></div>
       <div class="veb-custom-color-row">
         <input type="color" class="veb-color-picker-input" id="veb-fg-picker" value="${pickerVal}" />
-        <input type="text" class="veb-text-input" id="veb-fg-hex" value="${pickerVal}" placeholder="#fa5252" />
+        <input type="text" class="veb-text-input" id="veb-fg-hex" value="${pickerVal}" aria-label="${label} 색상 코드" />
         <button type="button" class="veb-btn veb-btn-primary" id="veb-fg-apply">적용</button>
       </div>
     `;
 
     const grid = pop.querySelector('#veb-fg-grid');
-    TEXT_COLORS.forEach((c) => {
+    (highlight ? HIGHLIGHT_COLORS : TEXT_COLORS).forEach((c) => {
       const sw = document.createElement('button');
       sw.type = 'button';
       sw.className = 'veb-color-swatch';
       sw.style.background = c.hex;
-      sw.style.color = '#ffffff';
+      sw.style.color = highlight ? '#212529' : '#ffffff';
       sw.title = `${c.name} (${c.hex})`;
-      sw.textContent = 'A';
+      sw.setAttribute('aria-label', c.name);
+      sw.textContent = highlight ? 'H' : 'A';
       sw.addEventListener('click', () => {
-        applyTextColor(c.hex);
+        onApply(c.hex);
         closePopover();
       });
       grid.appendChild(sw);
@@ -480,47 +374,7 @@
       pop.querySelector('#veb-fg-picker'),
       pop.querySelector('#veb-fg-hex'),
       pop.querySelector('#veb-fg-apply'),
-      (val) => applyTextColor(val)
-    );
-  }
-
-  function buildHighlightPopover(pop) {
-    const pickerVal = toPickerHex(settings.lastBgColor, '#fff3bf');
-
-    pop.innerHTML = `
-      <div class="veb-popover-header">
-        <span>형광펜</span>
-        <span style="font-size:0.7rem;color:var(--veb-primary);font-weight:600;">Alt + H</span>
-      </div>
-      <div class="veb-color-grid" id="veb-bg-grid"></div>
-      <div class="veb-custom-color-row">
-        <input type="color" class="veb-color-picker-input" id="veb-bg-picker" value="${pickerVal}" />
-        <input type="text" class="veb-text-input" id="veb-bg-hex" value="${pickerVal}" placeholder="#fff3bf" />
-        <button type="button" class="veb-btn veb-btn-primary" id="veb-bg-apply">적용</button>
-      </div>
-    `;
-
-    const grid = pop.querySelector('#veb-bg-grid');
-    HIGHLIGHT_COLORS.forEach((c) => {
-      const sw = document.createElement('button');
-      sw.type = 'button';
-      sw.className = 'veb-color-swatch';
-      sw.style.background = c.bg;
-      sw.style.color = c.fg;
-      sw.title = c.name;
-      sw.textContent = 'H';
-      sw.addEventListener('click', () => {
-        applyHighlight(c.bg, c.fg);
-        closePopover();
-      });
-      grid.appendChild(sw);
-    });
-
-    bindColorPickerRow(
-      pop.querySelector('#veb-bg-picker'),
-      pop.querySelector('#veb-bg-hex'),
-      pop.querySelector('#veb-bg-apply'),
-      (val) => applyHighlight(val, '')
+      onApply
     );
   }
 
@@ -593,7 +447,7 @@
     const ratioChoices = [['', '원본'], ...ratios.map(value => [value, value]), ['custom', '직접 입력']];
     const initialRatio = image.ratio || '';
     let selectedRatio = initialRatio && !ratios.includes(initialRatio) ? 'custom' : initialRatio;
-    addChoices('사진 비율', ratioChoices, selectedRatio, value => {
+    addChoices('사진 비율 · 편집기용', ratioChoices, selectedRatio, value => {
       selectedRatio = value;
       syncCustomRatio();
       if (value === 'custom') customRatio.focus();
@@ -662,34 +516,17 @@
   function buildTablePopover(pop) {
     let selRows = 3;
     let selCols = 3;
-    let colAlign = 'left';
 
     pop.innerHTML = `
       <div class="veb-popover-header">
         <span>표 생성기</span>
         <span id="veb-tbl-label" style="color:var(--veb-primary);font-weight:700;">3 x 3</span>
       </div>
-      <div class="veb-chip-group" id="veb-tbl-align">
-        <button type="button" class="veb-chip veb-selected" data-align="left">왼쪽 정렬</button>
-        <button type="button" class="veb-chip" data-align="center">가운데 정렬</button>
-        <button type="button" class="veb-chip" data-align="right">오른쪽 정렬</button>
-      </div>
       <div class="veb-table-grid" id="veb-tbl-grid"></div>
       <div class="veb-popover-sub" style="margin-bottom:0;text-align:center;">
         마우스로 칸 수를 선택해 클릭하면 표가 즉시 삽입됩니다.
       </div>
     `;
-
-    const alignGroup = pop.querySelector('#veb-tbl-align');
-    alignGroup.querySelectorAll('.veb-chip').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        colAlign = btn.dataset.align;
-        alignGroup
-          .querySelectorAll('.veb-chip')
-          .forEach((c) => c.classList.remove('veb-selected'));
-        btn.classList.add('veb-selected');
-      });
-    });
 
     const grid = pop.querySelector('#veb-tbl-grid');
     const label = pop.querySelector('#veb-tbl-label');
@@ -718,10 +555,8 @@
           highlightGrid(r, c);
         });
         cell.addEventListener('click', () => {
-          const alignRule =
-            colAlign === 'center' ? ':---:' : colAlign === 'right' ? '---:' : ':---';
           const headers = Array.from({ length: c }, (_, i) => `제목 ${i + 1}`);
-          const sep = Array.from({ length: c }, () => alignRule);
+          const sep = Array(c).fill('---');
           const lines = [
             `| ${headers.join(' | ')} |`,
             `| ${sep.join(' | ')} |`,
@@ -775,18 +610,13 @@
       btn.addEventListener('click', () => {
         const type = btn.dataset.snip;
         if (type === 'br') {
-          sendBridgeCommand('insertBlock', { text: '<br/>', ensureNewLine: false });
+          insertBlankLine();
         } else if (type === 'todo') {
           sendBridgeCommand('insertBlock', {
-            text: '- [ ] 할 일 항목 1\n- [x] 완료된 항목 2',
+            text: '- ☐ 할 일 항목 1\n- ☑ 완료된 항목 2',
           });
         } else if (type === 'kbd') {
-          sendBridgeCommand('wrapInline', {
-            prefix:
-              '<span style="background-color: #f1f3f5; color: #212529; border-width: 1px 1px 2px 1px; border-style: solid; border-color: #adb5bd;"> `',
-            suffix: '` </span>',
-            placeholder: 'Ctrl + C',
-          });
+          applyInlineCode('Ctrl + C');
         } else if (type === 'hr') {
           sendBridgeCommand('insertBlock', { text: '---' });
         } else if (type === 'math-block') {
@@ -856,90 +686,50 @@
   // =========================================================================
 
   function createToolbarButtons(toolbarEl) {
-    if (document.getElementById('veb-toolbar-group')) return;
-
-    const sep = document.createElement('div');
-    sep.className = 'veb-separator';
-
     const group = document.createElement('div');
     group.id = 'veb-toolbar-group';
     group.className = 'veb-toolbar-group';
+    group.addEventListener('mousedown', event => {
+      if (event.button === 0) event.preventDefault();
+    });
 
-    // 1. Underline Button
     const btnUnderline = document.createElement('button');
     btnUnderline.type = 'button';
     btnUnderline.className = 'veb-tool-btn';
-    btnUnderline.dataset.vebTooltip = '밑줄 (⌘U / Ctrl+U)';
-    btnUnderline.innerHTML = `
-      <svg viewBox="0 0 24 24">
-        <path d="M12 17c3.31 0 6-2.69 6-6V3h-2.5v8c0 1.93-1.57 3.5-3.5 3.5S8.5 12.93 8.5 11V3H6v8c0 3.31 2.69 6 6 6z"/>
-        <rect id="veb-ulcolor-bar" x="3" y="19.5" width="18" height="3" rx="1.5" fill="${getActiveUnderlineBarColor()}"/>
-      </svg>
-      <span class="veb-btn-caret"></span>
-    `;
-    btnUnderline.addEventListener('click', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      openPopover(btnUnderline, buildUnderlinePopover);
-    });
-    btnUnderline.addEventListener('contextmenu', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      openPopover(btnUnderline, buildUnderlinePopover);
-    });
+    btnUnderline.setAttribute('aria-label', '밑줄');
+    btnUnderline.dataset.vebTooltip = '밑줄 · KaTeX (⌘U / Ctrl+U)';
+    btnUnderline.innerHTML = SVG_ICONS.underline;
+    btnUnderline.addEventListener('click', applyUnderline);
 
-    // 2. Text Color Button
     const btnTextColor = document.createElement('button');
     btnTextColor.type = 'button';
     btnTextColor.className = 'veb-tool-btn';
-    btnTextColor.dataset.vebTooltip = '글자색 (Alt+C)';
-    btnTextColor.innerHTML = `
-      <svg viewBox="0 0 24 24">
-        <path d="M11 3L5.5 17h2.25l1.12-3h6.25l1.12 3h2.25L13 3h-2zm-1.38 9L12 5.67 14.38 12H9.62z"/>
-        <rect id="veb-textcolor-bar" x="3" y="19.5" width="18" height="3" rx="1.5" fill="${settings.lastTextColor}"/>
-      </svg>
-      <span class="veb-btn-caret"></span>
-    `;
-    btnTextColor.addEventListener('click', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      openPopover(btnTextColor, buildTextColorPopover);
-    });
-    btnTextColor.addEventListener('contextmenu', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      openPopover(btnTextColor, buildTextColorPopover);
-    });
+    btnTextColor.setAttribute('aria-label', '글자색');
+    btnTextColor.dataset.vebTooltip = '글자색 · KaTeX (Alt+C)';
+    btnTextColor.innerHTML = SVG_ICONS.textColor;
+    btnTextColor.addEventListener('click', () => openPopover(btnTextColor, buildColorPopover));
 
-    // 3. Highlight / Color Fill Button
     const btnHighlight = document.createElement('button');
     btnHighlight.type = 'button';
     btnHighlight.className = 'veb-tool-btn';
-    btnHighlight.dataset.vebTooltip = '형광펜 & 배경색 (Alt+H)';
-    btnHighlight.innerHTML = `
-      <svg viewBox="0 0 24 24">
-        <g transform="translate(0, 2)">
-          <path d="M16.56 8.94L7.62 0 6.21 1.41l2.38 2.38-5.15 5.15c-.59.59-.59 1.54 0 2.12l5.5 5.5c.29.29.68.44 1.06.44s.77-.15 1.06-.44l5.5-5.5c.59-.58.59-1.53 0-2.12zM5.21 10L10 5.21 14.79 10H5.21zM19 11.5s-2 2.17-2 3.5c0 1.1.9 2 2 2s2-.9 2-2c0-1.33-2-3.5-2-3.5z"/>
-        </g>
-        <rect id="veb-bgcolor-bar" x="3" y="19.5" width="18" height="3" rx="1.5" fill="${settings.lastBgColor}"/>
-      </svg>
-      <span class="veb-btn-caret"></span>
-    `;
-    btnHighlight.addEventListener('click', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      openPopover(btnHighlight, buildHighlightPopover);
-    });
-    btnHighlight.addEventListener('contextmenu', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      openPopover(btnHighlight, buildHighlightPopover);
-    });
+    btnHighlight.setAttribute('aria-label', '형광펜');
+    btnHighlight.dataset.vebTooltip = '형광펜 · KaTeX (Alt+H)';
+    btnHighlight.innerHTML = SVG_ICONS.highlight;
+    btnHighlight.addEventListener('click', () => openPopover(btnHighlight, pop => buildColorPopover(pop, true)));
 
-    // 4. Table Generator Button
+    const btnInlineCode = document.createElement('button');
+    btnInlineCode.type = 'button';
+    btnInlineCode.className = 'veb-tool-btn';
+    btnInlineCode.setAttribute('aria-label', '인라인 코드');
+    btnInlineCode.dataset.vebTooltip = '인라인 코드 (⌘⇧K / Ctrl+Shift+K)';
+    btnInlineCode.innerHTML = '<span class="veb-inline-code-icon" aria-hidden="true">`A`</span>';
+    btnInlineCode.addEventListener('click', () => applyInlineCode('코드'));
+
+    // Table Generator Button
     const btnTable = document.createElement('button');
     btnTable.type = 'button';
     btnTable.className = 'veb-tool-btn';
+    btnTable.setAttribute('aria-label', '표 생성기');
     btnTable.dataset.vebTooltip = '표(Table) 생성기';
     btnTable.innerHTML = SVG_ICONS.table;
     btnTable.addEventListener('click', (e) => {
@@ -948,10 +738,11 @@
       openPopover(btnTable, buildTablePopover);
     });
 
-    // 5. Snippets / Badges / Math / Linebreak Button
+    // Snippets / Badges / Math / Linebreak Button
     const btnSnippets = document.createElement('button');
     btnSnippets.type = 'button';
     btnSnippets.className = 'veb-tool-btn';
+    btnSnippets.setAttribute('aria-label', '보조 스니펫');
     btnSnippets.dataset.vebTooltip = '빈 줄(<br/>)·체크리스트·뱃지·수식';
     btnSnippets.innerHTML = SVG_ICONS.addBox;
     btnSnippets.addEventListener('click', (e) => {
@@ -960,57 +751,96 @@
       openPopover(btnSnippets, buildSnippetsPopover);
     });
 
-    // 6. HTML Tag Show/Hide Toggle Button
-    const sepToggle = document.createElement('div');
-    sepToggle.className = 'veb-separator';
-
+    // HTML Tag Show/Hide Toggle Button
     const btnTagToggle = document.createElement('button');
     btnTagToggle.type = 'button';
     btnTagToggle.id = 'veb-btn-tag-toggle';
     btnTagToggle.className = 'veb-tool-btn veb-toggle-icon-btn';
+    btnTagToggle.setAttribute('aria-label', 'HTML 태그 숨김');
     btnTagToggle.addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();
       toggleCleanMode();
     });
 
-    group.appendChild(btnUnderline);
-    group.appendChild(btnTextColor);
-    group.appendChild(btnHighlight);
-    group.appendChild(btnTable);
-    group.appendChild(btnSnippets);
-    group.appendChild(sepToggle);
-    group.appendChild(btnTagToggle);
+    const btnBlankLine = document.createElement('button');
+    btnBlankLine.type = 'button';
+    btnBlankLine.className = 'veb-tool-btn';
+    btnBlankLine.setAttribute('aria-label', '빈 줄 삽입');
+    btnBlankLine.dataset.vebTooltip = '빈 줄 삽입 (Alt+Enter)';
+    btnBlankLine.innerHTML = SVG_ICONS.enter;
+    btnBlankLine.addEventListener('click', insertBlankLine);
 
-    // Status bar inside #toolbar at the bottom (width: 100%)
+    group.append(btnUnderline, btnTextColor, btnHighlight, btnInlineCode, btnTable, btnSnippets, btnTagToggle, btnBlankLine);
+    toolbarEl.appendChild(group);
+    syncColorButtons();
+    updateCleanModeButtonUI();
+  }
+
+  function createStatusBar() {
     statusBarEl = document.createElement('div');
     statusBarEl.id = 'veb-status-bar';
     statusBarEl.className = 'veb-status-bar';
     statusBarEl.innerHTML = `
-      <div class="veb-status-left">
-        <span class="veb-stat-item">글자 <strong id="veb-stat-chars">0</strong>자</span>
-        <span class="veb-stat-sep">·</span>
-        <span class="veb-stat-item">공백 제외 <strong id="veb-stat-nospace">0</strong>자</span>
-      </div>
-      <div class="veb-status-right">
-        <button type="button" class="veb-pill-btn" id="veb-pill-br" title="벨로그 줄바꿈 여백(<br/>) 삽입">
-          ${SVG_ICONS.enter}<span>빈 줄(&lt;br/&gt;)</span>
-        </button>
-      </div>
+      <span class="veb-stat-item">글자 <strong id="veb-stat-chars">0</strong>자</span>
+      <span class="veb-stat-sep" aria-hidden="true">·</span>
+      <span class="veb-stat-item">공백 제외 <strong id="veb-stat-nospace">0</strong>자</span>
     `;
+  }
 
-    statusBarEl.querySelector('#veb-pill-br').addEventListener('click', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      sendBridgeCommand('insertBlock', { text: '<br/>', ensureNewLine: false });
-    });
+  function mountStatusBar(toolbar) {
+    if (!statusBarEl) createStatusBar();
+    if (statusBarEl.isConnected && statusBarEl.parentElement.matches('footer')) return;
 
-    toolbarEl.appendChild(sep);
-    toolbarEl.appendChild(group);
-    toolbarEl.appendChild(statusBarEl);
+    const action = Array.from(document.querySelectorAll('footer button')).find(button =>
+      /^(?:출간하기|수정하기|임시저장)$/.test(button.textContent.trim())
+    );
+    const footer = action?.closest('footer');
+    const target = footer ?? toolbar;
+    if (statusBarEl.parentElement === target) return;
+
+    unmountStatusBar();
+    if (footer) footer.prepend(statusBarEl);
+    else toolbar.append(statusBarEl);
     updateStatusBarVisibility();
-    updateCleanModeButtonUI();
+    refreshStatusUI();
+  }
 
+  function unmountStatusBar() {
+    statusBarEl?.closest('footer')?.classList.remove('veb-footer-with-stats');
+    statusBarEl?.remove();
+  }
+
+  function dockToolbarGroup(toolbar) {
+    const group = toolbar.querySelector('#veb-toolbar-group');
+    const codeButton = toolbar.querySelector('button[aria-label="코드 블록"], button[aria-label="Code block" i], button[title="코드 블록"]');
+    if (!codeButton) return;
+    if (codeButton.nextElementSibling === group && codeButton.previousElementSibling?.matches('.veb-toolbar-break')) return;
+
+    const tools = codeButton.parentElement;
+    tools.classList.add('veb-native-tools');
+    const lineBreak = tools.querySelector('.veb-toolbar-break') ?? document.createElement('span');
+    lineBreak.className = 'veb-toolbar-break';
+    lineBreak.setAttribute('aria-hidden', 'true');
+    lineBreak.hidden = true;
+    codeButton.before(lineBreak);
+    codeButton.after(group);
+
+    // If the group wraps by itself, move the native code button to the same row.
+    const alignRow = () => {
+      lineBreak.hidden = true;
+      lineBreak.hidden = Math.abs(codeButton.getBoundingClientRect().top - group.getBoundingClientRect().top) < 1;
+    };
+    alignRow();
+
+    toolbarResizeObserver?.disconnect();
+    let previousWidth = tools.clientWidth;
+    toolbarResizeObserver = new ResizeObserver(() => {
+      if (tools.clientWidth === previousWidth) return;
+      previousWidth = tools.clientWidth;
+      alignRow();
+    });
+    toolbarResizeObserver.observe(tools);
   }
 
   function toggleCleanMode() {
@@ -1020,28 +850,30 @@
     updateCleanModeButtonUI();
     showToast(
       next
-        ? 'HTML 태그 숨김: 에디터에서 태그를 가리고 실제 스타일만 보여줍니다.'
-        : 'HTML 태그 보임: 에디터에 원본 태그를 표시합니다.'
+        ? 'HTML 태그와 KaTeX 구문을 가리고 본문 서식을 표시합니다.'
+        : 'HTML 태그와 KaTeX 원문을 표시합니다.'
     );
   }
 
   function updateCleanModeButtonUI() {
     const btn = document.getElementById('veb-btn-tag-toggle');
     if (!btn) return;
+    btn.setAttribute('aria-pressed', String(settings.cleanMode));
     if (settings.cleanMode) {
       btn.classList.add('veb-clean-on');
       btn.innerHTML = SVG_ICONS.eyeOff;
-      btn.dataset.vebTooltip = 'HTML 태그 숨김 중 (클릭 시 태그 보이기 · Alt+V)';
+      btn.dataset.vebTooltip = 'HTML·KaTeX 원문 숨김 중 (Alt+V로 표시)';
     } else {
       btn.classList.remove('veb-clean-on');
       btn.innerHTML = SVG_ICONS.eye;
-      btn.dataset.vebTooltip = 'HTML 태그 표시 중 (클릭 시 태그 숨기기 · Alt+V)';
+      btn.dataset.vebTooltip = 'HTML·KaTeX 원문 표시 중 (Alt+V로 숨김)';
     }
   }
 
   function updateStatusBarVisibility() {
     if (statusBarEl) {
-      statusBarEl.style.display = settings.statusBar ? 'flex' : 'none';
+      statusBarEl.hidden = !settings.statusBar;
+      statusBarEl.closest('footer')?.classList.toggle('veb-footer-with-stats', settings.statusBar);
     }
   }
 
@@ -1073,19 +905,11 @@
     bar.innerHTML = `
       <button type="button" class="veb-float-btn" data-fcmd="bold" title="굵게 (⌘B / Ctrl+B)">${SVG_ICONS.bold}</button>
       <button type="button" class="veb-float-btn" data-fcmd="italic" title="기울임 (⌘I / Ctrl+I)">${SVG_ICONS.italic}</button>
-      <button type="button" class="veb-float-btn" data-fcmd="underline" title="출간유지 밑줄 (⌘U / Ctrl+U)">${SVG_ICONS.underline}</button>
+      <button type="button" class="veb-float-btn" data-fcmd="underline" aria-label="밑줄" title="밑줄 · KaTeX (⌘U / Ctrl+U)">${SVG_ICONS.underline}</button>
+      <button type="button" class="veb-float-btn" data-fcmd="color" aria-label="글자색" title="글자색 · KaTeX (Alt+C)">${SVG_ICONS.textColor}</button>
+      <button type="button" class="veb-float-btn" data-fcmd="highlight" aria-label="형광펜" title="형광펜 · KaTeX (Alt+H)">${SVG_ICONS.highlight}</button>
       <button type="button" class="veb-float-btn" data-fcmd="strike" title="취소선 (⌘⇧X / Ctrl+Shift+X)">${SVG_ICONS.strike}</button>
       <button type="button" class="veb-float-btn" data-fcmd="code" title="인라인 코드 (⌘⇧K / Ctrl+Shift+K)">${SVG_ICONS.codeTag}</button>
-      <div class="veb-float-divider"></div>
-      <button type="button" class="veb-float-dot" data-fcolor="#fa5252" style="background:#fa5252;" title="빨간 글자"></button>
-      <button type="button" class="veb-float-dot" data-fcolor="#fd7e14" style="background:#fd7e14;" title="주황 글자"></button>
-      <button type="button" class="veb-float-dot" data-fcolor="#12b886" style="background:#12b886;" title="벨로그 민트 글자"></button>
-      <button type="button" class="veb-float-dot" data-fcolor="#228be6" style="background:#228be6;" title="파란 글자"></button>
-      <button type="button" class="veb-float-dot" data-fcolor="#7950f2" style="background:#7950f2;" title="보라 글자"></button>
-      <div class="veb-float-divider"></div>
-      <button type="button" class="veb-float-dot" data-fbg="#fff3bf" data-ffg="#212529" style="background:#fff3bf;border-radius:4px;" title="노란 형광펜"></button>
-      <button type="button" class="veb-float-dot" data-fbg="#c3fae8" data-ffg="#087f5b" style="background:#c3fae8;border-radius:4px;" title="민트 형광펜"></button>
-      <button type="button" class="veb-float-dot" data-fbg="#ffdeeb" data-ffg="#a61e4d" style="background:#ffdeeb;border-radius:4px;" title="핑크 형광펜"></button>
     `;
 
     bar.addEventListener('mousedown', (e) => {
@@ -1095,40 +919,30 @@
     bar.querySelectorAll('[data-fcmd]').forEach((btn) => {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
-        const cmd = btn.dataset.fcmd;
-        if (cmd === 'underline') {
-          applyUnderline(settings.lastUnderlineStyle);
-        } else {
-          toggleInlineFormat(cmd);
+        if (btn.dataset.fcmd === 'color' || btn.dataset.fcmd === 'highlight') {
+          openPopover(btn, pop => buildColorPopover(pop, btn.dataset.fcmd === 'highlight'));
+          return;
         }
-        hideFloatingBar();
-      });
-    });
-
-    bar.querySelectorAll('[data-fcolor]').forEach((dot) => {
-      dot.addEventListener('click', (e) => {
-        e.stopPropagation();
-        applyTextColor(dot.dataset.fcolor);
-        hideFloatingBar();
-      });
-    });
-
-    bar.querySelectorAll('[data-fbg]').forEach((dot) => {
-      dot.addEventListener('click', (e) => {
-        e.stopPropagation();
-        applyHighlight(dot.dataset.fbg, dot.dataset.ffg);
+        closePopover();
+        if (btn.dataset.fcmd === 'underline') applyUnderline();
+        else toggleInlineFormat(btn.dataset.fcmd);
         hideFloatingBar();
       });
     });
 
     document.body.appendChild(bar);
     floatingBarEl = bar;
+    syncColorButtons();
     return bar;
   }
 
   function showFloatingBar(coords) {
-    if (!settings.floatingToolbar || !coords || activePopover) {
+    if (!settings.floatingToolbar || !coords) {
       hideFloatingBar();
+      return;
+    }
+    if (activePopover) {
+      if (!floatingBarEl?.contains(activePopoverAnchor)) hideFloatingBar();
       return;
     }
     const bar = ensureFloatingBar();
@@ -1142,9 +956,11 @@
     if (left + barRect.width > window.innerWidth - 12) {
       left = window.innerWidth - barRect.width - 12;
     }
-    if (top < 12) {
+    const toolbar = document.getElementById('toolbar')?.getBoundingClientRect();
+    if (top < 12 || (toolbar && top < toolbar.bottom && top + barRect.height > toolbar.top)) {
       top = coords.bottom + 10;
     }
+    top = Math.min(top, window.innerHeight - barRect.height - 12);
 
     bar.style.left = `${Math.round(left)}px`;
     bar.style.top = `${Math.round(top)}px`;
@@ -1202,17 +1018,31 @@
       return true;
     }
 
+    const key = shortcutLetter(e);
+    if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && key === 'h') {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!e.repeat) applyHighlight(settings.lastHighlightColor);
+      return true;
+    }
+    if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && key === 'c') {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!e.repeat) applyTextColor(settings.lastTextColor);
+      return true;
+    }
     const primaryModifier = isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
     if (!primaryModifier || e.altKey) return false;
-    const key = shortcutLetter(e);
     const format = (e.shiftKey ? shiftedInlineShortcuts : inlineShortcuts)[key];
     const link = !e.shiftKey && key === 'k';
-    if (!link && !(format && sendBridgeCommand('getState').hasSelection)) return false;
+    const underline = !e.shiftKey && key === 'u';
+    if (!link && !underline && !(format && sendBridgeCommand('getState').hasSelection)) return false;
 
     e.preventDefault();
     e.stopPropagation();
     if (!e.repeat) {
       if (link) sendBridgeCommand('editLink');
+      else if (underline) applyUnderline();
       else toggleInlineFormat(format);
     }
     return true;
@@ -1240,47 +1070,13 @@
         return;
       }
 
-      // Do not hijack shortcuts if user is typing in Title, Tags, or Popover inputs outside CodeMirror
-      const target = e.target;
-      if (
-        target &&
-        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA') &&
-        !target.closest(editorSelector)
-      ) {
-        return;
-      }
-
-      if (target?.closest?.(editorSelector) && handleEditorShortcut(e)) return;
-
-      // Ctrl/Cmd + U -> Underline
-      if (isMod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'u') {
-        e.preventDefault();
-        e.stopPropagation();
-        applyUnderline(settings.lastUnderlineStyle);
-        return;
-      }
-
-      // Alt + C -> Text Color
-      if (e.altKey && !isMod && shortcutLetter(e) === 'c') {
-        e.preventDefault();
-        e.stopPropagation();
-        applyTextColor(settings.lastTextColor);
-        return;
-      }
-
-      // Alt + H -> Highlight
-      if (e.altKey && !isMod && shortcutLetter(e) === 'h') {
-        e.preventDefault();
-        e.stopPropagation();
-        applyHighlight(settings.lastBgColor, settings.lastBgFgColor);
-        return;
-      }
+      if (!e.target?.closest?.(editorSelector) || handleEditorShortcut(e)) return;
 
       // Alt + Enter -> <br/>
       if (e.altKey && !isMod && e.key === 'Enter') {
         e.preventDefault();
         e.stopPropagation();
-        sendBridgeCommand('insertBlock', { text: '<br/>', ensureNewLine: false });
+        insertBlankLine();
       }
     },
     true
@@ -1290,7 +1086,7 @@
     if (
       activePopover &&
       !activePopover.contains(e.target) &&
-      !e.target.closest('.veb-tool-btn, ' + imageEditButtonSelector)
+      !e.target.closest('.veb-tool-btn, .veb-float-btn, ' + imageEditButtonSelector)
     ) {
       closePopover();
     }
@@ -1304,11 +1100,16 @@
       if (!toolbar.querySelector('#veb-toolbar-group')) {
         createToolbarButtons(toolbar);
       }
+      dockToolbarGroup(toolbar);
+      mountStatusBar(toolbar);
       if (mountedEditor !== editor && sendBridgeCommand('setCleanMode', { enabled: settings.cleanMode }).ready) {
         mountedEditor = editor;
       }
     } else if (!editor) {
       mountedEditor = null;
+      unmountStatusBar();
+      toolbarResizeObserver?.disconnect();
+      toolbarResizeObserver = null;
       // Clean up floating elements when navigating away from /write in SPA
       if (activePopover) closePopover();
       hideFloatingBar();

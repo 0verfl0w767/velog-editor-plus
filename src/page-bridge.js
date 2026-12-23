@@ -9,10 +9,48 @@
   let cleanModeEnabled = true;
   let activeMarkers = [];
   let activeFormatPairs = [];
+  let activeMathEscapes = [];
   let activeImageMarkers = [];
   let imageEditSession = null;
 
   const styledSpanPattern = /^<span\s+style="([^"]*)"\s*>$/i;
+  const mathEscapes = {
+    '\\': '\\textbackslash{}', '$': '\\textdollar{}', '|': '\\textbar{}',
+    '~': '\\textasciitilde{}', '^': '\\textasciicircum{}',
+    '{': '\\{', '}': '\\}', '#': '\\#', '%': '\\%', '&': '\\&', '_': '\\_',
+  };
+  const mathCharacters = Object.fromEntries(Object.entries(mathEscapes).map(([char, code]) => [code, char]));
+  const mathEscapePattern = /\\(?:text(?:backslash|dollar|bar|asciitilde|asciicircum)\{\}|[{}#%&_])/g;
+  const formattedMathPattern = /\$(?:\\textcolor\{(#[0-9a-f]{6})\}\{\\rule\[-0\.20*em\]\{\d+(?:\.\d+)?em\}\{1\.10*em\}\}\\mathllap\{\\textcolor\{(#[0-9a-f]{6})\}\{)?(?:\\textcolor\{(#[0-9a-f]{6})\}\{)?(\\underline\{)?\\text\{((?:\\(?:text(?:backslash|dollar|bar|asciitilde|asciicircum)\{\}|[{}#%&_])|[^\\{}$\r\n])*)\}(\}{1,4})\$(?!\$)/iy;
+  const mathUnderline = 'border-width: 0 0 2px 0; border-style: solid;';
+  const mathCanvas = document.createElement('canvas').getContext('2d');
+  const highlightLineWidth = 12;
+
+  function encodeMathText(text) {
+    return text.replace(/[\\$|~^{}#%&_]/g, char => mathEscapes[char]);
+  }
+
+  function decodeMathText(text) {
+    return text.replace(mathEscapePattern, code => mathCharacters[code]);
+  }
+
+  function readFormattedMath(text, index) {
+    const wrapped = text.slice(index, index + '<span>'.length).toLowerCase() === '<span>';
+    const start = wrapped ? index + '<span>'.length : index;
+    if (text[start] !== '$' || text[start - 1] === '$') return null;
+    formattedMathPattern.lastIndex = start;
+    const match = formattedMathPattern.exec(text);
+    if (!match) return null;
+    const [, background, foreground, color, underline, body, closing] = match;
+    const formats = [background && `background-color: ${background}; color: ${foreground};`,
+      color && `color: ${color.toLowerCase()};`, underline && mathUnderline].filter(Boolean);
+    if (!formats.length || closing.length !== formats.length + Number(Boolean(background))) return null;
+    const mathEnd = formattedMathPattern.lastIndex;
+    const end = wrapped ? mathEnd + '</span>'.length : mathEnd;
+    if (wrapped && text.slice(mathEnd, end).toLowerCase() !== '</span>') return null;
+    const bodyEnd = mathEnd - closing.length - '}$'.length;
+    return { end, bodyStart: bodyEnd - body.length, bodyEnd, formats, background, wrapped };
+  }
 
   function getCM() {
     const modern = document.querySelector('[data-write-editor] .cm-editor');
@@ -75,6 +113,7 @@
     }
     activeMarkers = [];
     activeFormatPairs = [];
+    activeMathEscapes = [];
   }
 
   function adjustStyledEdit(cm, change) {
@@ -88,8 +127,6 @@
     const isDeletion = change.text.length === 1 && change.text[0] === '';
     let from = originalFrom;
     let to = originalTo;
-    if (from === to) return;
-
     const pairs = [];
     for (const pair of activeFormatPairs) {
       const opening = pair.opening.find();
@@ -98,6 +135,7 @@
       pairs.push({
         opening: { from: doc.indexFromPos(opening.from), to: doc.indexFromPos(opening.to) },
         closing: { from: doc.indexFromPos(closing.from), to: doc.indexFromPos(closing.to) },
+        math: pair.math,
       });
     }
     const tags = pairs.flatMap(pair => [pair.opening, pair.closing]);
@@ -133,6 +171,71 @@
       from = Math.min(from, tag.from);
       to = Math.max(to, tag.to);
     }
+    for (const marker of activeMathEscapes) {
+      const range = marker.find();
+      if (!range) continue;
+      const escape = { from: doc.indexFromPos(range.from), to: doc.indexFromPos(range.to) };
+      if (!overlaps(escape)) continue;
+      from = Math.min(from, escape.from);
+      to = Math.max(to, escape.to);
+    }
+
+    const highlighted = pairs.find(pair => pair.math?.background &&
+      pair.opening.to <= from && to <= pair.closing.from);
+    if (highlighted && !(isDeletion && from === highlighted.opening.to && to === highlighted.closing.from)) {
+      const read = (from, to) => decodeMathText(doc.getRange(doc.posFromIndex(from), doc.posFromIndex(to)));
+      const before = read(highlighted.opening.to, from);
+      const after = read(to, highlighted.closing.from);
+      const styles = highlighted.math.formats.map(css => ({ css, math: true, ...readInlineStyle(css) }));
+      // Rewrite the measured prefix while leaving the suffix after the caret in place.
+      const lines = change.text.slice();
+      const last = lines.length - 1;
+      lines[0] = before + lines[0];
+      let end = to;
+      for (let index = 0; index <= last; index++) {
+        const remaining = index === last ? after : '';
+        if (!lines[index] && !remaining) {
+          if (index === last) end = highlighted.closing.to;
+          continue;
+        }
+        const parts = styleParts(lines[index] + remaining, styles, highlighted.math.wrapped);
+        lines[index] = parts.opening + encodeMathText(lines[index]) + (index === last ? '' : parts.closing);
+      }
+      change.update(doc.posFromIndex(highlighted.opening.from), doc.posFromIndex(end), lines);
+      change.placeCursorAfter?.();
+      return;
+    }
+
+    const math = !isDeletion && pairs.find(pair => pair.math &&
+      pair.opening.to <= from && to <= pair.closing.from);
+    if (math) {
+      const read = range => doc.getRange(doc.posFromIndex(range.from), doc.posFromIndex(range.to));
+      const exported = change.text.map(encodeMathText);
+      // Inline math on Velog can't cross a line break.
+      if (exported.length > 1) {
+        const opening = read(math.opening);
+        const closing = read(math.closing);
+        const first = from > math.opening.to || Boolean(exported[0]);
+        const last = to < math.closing.from || Boolean(exported.at(-1));
+        if (!first) from = math.opening.from;
+        if (!last) to = math.closing.to;
+        for (let index = 0; index < exported.length; index++) {
+          if (index === 0) {
+            if (first) exported[index] += closing;
+          } else if (index === exported.length - 1) {
+            if (last) exported[index] = opening + exported[index];
+          } else if (exported[index]) {
+            exported[index] = opening + exported[index] + closing;
+          }
+        }
+      }
+      if (from !== originalFrom || to !== originalTo || exported.some((line, index) => line !== change.text[index])) {
+        change.update(doc.posFromIndex(from), doc.posFromIndex(to), exported);
+        change.placeCursorAfter?.();
+      }
+      return;
+    }
+    if (from === to) return;
 
     // Pairs are visited inside out, so deleting the last styled text also
     // removes any enclosing layers that would otherwise be left empty.
@@ -303,7 +406,7 @@
       const content = text.slice(offset);
       let literal = true;
       if (fence) {
-        const delimiter = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(content);
+        const delimiter = /^ {0,3}(`{3,}|~{3,}|\${2,})[ \t]*$/.exec(content);
         if (delimiter?.[1].startsWith(fence)) fence = '';
       } else if (htmlEnd) {
         if (htmlEnd.test(content)) htmlEnd = null;
@@ -313,8 +416,11 @@
         if (!rawClosing.test(content)) htmlEnd = rawClosing;
       } else {
         const opener = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(content);
+        const mathFence = /^ {0,3}(\${2,})[ \t]*$/.exec(content);
         if (opener && (opener[1][0] === '~' || !opener[2].includes('`'))) {
           fence = opener[1];
+        } else if (mathFence) {
+          fence = mathFence[1];
         } else {
           literal = /^(?: {4}|\t)\s*\S/.test(content);
         }
@@ -360,13 +466,35 @@
         return { line, ch: index - lineOffset };
       }
 
-      const tokenPattern = /\\[\\<`]|(`+)|<!--[\s\S]*?(?:-->|$)|<\/?([a-z][\w:-]*)(?=[\s/>])(?:[ \t](?:"[^"\r\n]*"|'[^'\r\n]*'|[^"'<>\r\n])*)?\/?>/gi;
+      const tokenPattern = /\\[\\<`$]|(`+)|(\$+)|<!--[\s\S]*?(?:-->|$)|<\/?([a-z][\w:-]*)(?=[\s/>])(?:[ \t](?:"[^"\r\n]*"|'[^'\r\n]*'|[^"'<>\r\n])*)?\/?>/gi;
       let match;
       while ((match = tokenPattern.exec(text)) !== null) {
-        const [token, ticks, rawName] = match;
+        const [token, ticks, dollars, rawName] = match;
         const from = positionAt(match.index);
         if (ticks) {
           const closer = new RegExp(`(?<!\`)${ticks}(?!\`)`, 'g');
+          closer.lastIndex = tokenPattern.lastIndex;
+          if (closer.test(text)) {
+            tokenPattern.lastIndex = closer.lastIndex;
+            addTag({ from, to: positionAt(closer.lastIndex), literal: true });
+          }
+          continue;
+        }
+        const math = (dollars === '$' || token.toLowerCase() === '<span>') && readFormattedMath(text, match.index);
+        if (math) {
+          const hasText = text.slice(math.bodyStart, math.bodyEnd).trim();
+          const css = hasText ? math.formats.join(' ') : null;
+          const open = { from, to: positionAt(math.bodyStart), name: 'span', css, math };
+          const close = { from: positionAt(math.bodyEnd), to: positionAt(math.end), closing: true, name: 'span', css };
+          open.pair = close;
+          close.pair = open;
+          addTag(open);
+          addTag(close);
+          tokenPattern.lastIndex = math.end;
+          continue;
+        }
+        if (dollars) {
+          const closer = new RegExp(`(?<!\\$)${'\\$'.repeat(dollars.length)}(?!\\$)`, 'g');
           closer.lastIndex = tokenPattern.lastIndex;
           if (closer.test(text)) {
             tokenPattern.lastIndex = closer.lastIndex;
@@ -442,6 +570,19 @@
     }));
   }
 
+  function markEscapedMathText(doc, opening) {
+    const { line, ch } = opening.to;
+    const text = doc.getRange(opening.to, opening.pair.from);
+    for (const token of text.matchAll(mathEscapePattern)) {
+      const widget = document.createElement('span');
+      widget.textContent = mathCharacters[token[0]];
+      const from = ch + token.index;
+      const marker = doc.markText({ line, ch: from }, { line, ch: from + token[0].length }, { replacedWith: widget });
+      activeMarkers.push(marker);
+      activeMathEscapes.push(marker);
+    }
+  }
+
   function refreshCleanViewMarkers(cm) {
     if (!cm) return;
     const doc = cm.getDoc();
@@ -478,10 +619,11 @@
           if (!isBreak) {
             if (tag.closing) {
               styles.pop();
-              activeFormatPairs.push({ opening: openingMarkers.get(tag.pair), closing: marker });
+              activeFormatPairs.push({ opening: openingMarkers.get(tag.pair), closing: marker, math: tag.pair.math });
             } else {
               styles.push(tag.css);
               openingMarkers.set(tag, marker);
+              if (tag.math) markEscapedMathText(doc, tag);
             }
           }
           start = tag.to.ch;
@@ -494,7 +636,19 @@
   function computeDocStats(text) {
     const raw = text || '';
     const withoutCode = raw.replace(/```[\s\S]*?```/g, '');
-    const withoutTags = withoutCode
+    let from = 0;
+    let body = '';
+    for (const match of withoutCode.matchAll(/<span>\$|\\[\\$]|\$+/gi)) {
+      const { index } = match;
+      const [token] = match;
+      if (index < from) continue;
+      if (token !== '$' && !token.startsWith('<')) continue;
+      const math = readFormattedMath(withoutCode, index);
+      if (!math) continue;
+      body += withoutCode.slice(from, index) + decodeMathText(withoutCode.slice(math.bodyStart, math.bodyEnd));
+      from = math.end;
+    }
+    const withoutTags = (body + withoutCode.slice(from))
       .replace(/<[^>]+>/g, '')
       .replace(/!\[[^\]]*\]\([^)]+\)/g, '')
       .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
@@ -564,7 +718,7 @@
     }
     const underline = `${style.borderBottomWidth} ${style.borderBottomStyle} ${style.borderBottomColor || 'currentcolor'}`;
     const value = { color, bg: backgroundColor, underline }[kind];
-    return { kind, value, explicitColor: Boolean(color && !backgroundColor) };
+    return { kind, value };
   }
 
   function getStyledSpans(doc, tags, start, end) {
@@ -574,11 +728,12 @@
       const from = doc.indexFromPos(tag.from);
       const to = doc.indexFromPos(tag.pair.to);
       if (from >= end || to <= start) continue;
+      const formats = tag.math?.formats ?? [tag.css];
       spans.push({
-        from, to, css: tag.css,
+        from, to, math: Boolean(tag.math),
         innerFrom: doc.indexFromPos(tag.to),
         innerTo: doc.indexFromPos(tag.pair.from),
-        ...readInlineStyle(tag.css),
+        styles: formats.map(css => ({ css, math: Boolean(tag.math), ...readInlineStyle(css) })),
       });
     }
     return spans;
@@ -606,8 +761,78 @@
     return ranges;
   }
 
+  function styleParts(text, styles, wrapped = true) {
+    const html = styles.filter(style => !style.math);
+    let opening = html.map(style => `<span style="${style.css}">`).join('');
+    let closing = '</span>'.repeat(html.length);
+    const color = styles.find(style => style.math && style.kind === 'color');
+    const background = styles.find(style => style.math && style.kind === 'bg');
+    const underline = styles.some(style => style.math && style.kind === 'underline');
+    if (color || underline || background) {
+      // Span boundaries keep adjacent formulas from merging into $$ delimiters.
+      opening += wrapped ? '<span>$' : '$';
+      if (background) {
+        const hex = background.hex ?? mathColorHex(background.value);
+        const width = (measureHighlight(text) + 0.24).toFixed(2);
+        opening += `\\textcolor{${hex}}{\\rule[-0.20em]{${width}em}{1.10em}}\\mathllap{\\textcolor{${highlightInk(hex)}}{`;
+      }
+      if (color) opening += `\\textcolor{${color.hex ?? mathColorHex(color.value)}}{`;
+      if (underline) opening += '\\underline{';
+      opening += '\\text{';
+      closing = '}'.repeat(1 + Number(Boolean(color)) + Number(underline) + 2 * Number(Boolean(background))) +
+        (wrapped ? '$</span>' : '$') + closing;
+      text = encodeMathText(text);
+    }
+    return { opening, text, closing };
+  }
+
   function wrapStyledText(text, styles) {
-    return styles.map(css => `<span style="${css}">`).join('') + text + '</span>'.repeat(styles.length);
+    if (!text) return '';
+    const parts = styleParts(text, styles);
+    return parts.opening + parts.text + parts.closing;
+  }
+
+  function mathColorHex(color) {
+    mathCanvas.fillStyle = '#fa5252';
+    mathCanvas.fillStyle = color;
+    return /^#[0-9a-f]{6}$/.test(mathCanvas.fillStyle) ? mathCanvas.fillStyle : '#fa5252';
+  }
+
+  function measureHighlight(text) {
+    mathCanvas.font = '100px KaTeX_Main, "Times New Roman", serif';
+    return mathCanvas.measureText(text.replace(/[\t ]+/g, ' ')).width / 100;
+  }
+
+  function highlightInk(hex) {
+    const channels = hex.slice(1).match(/../g).map(pair => parseInt(pair, 16) / 255)
+      .map(channel => channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4);
+    const luminance = 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+    return luminance >= 0.20 ? '#212529' : '#ffffff';
+  }
+
+  function styleSelectionParts(text, styles) {
+    if (!styles.some(style => style.math && style.kind === 'bg') || measureHighlight(text) <= highlightLineWidth) {
+      return styleParts(text, styles);
+    }
+    // Keep spaces between long runs in Markdown so readers can wrap the line.
+    const runs = [];
+    let start = 0;
+    let wordEnd = 0;
+    for (const word of text.matchAll(/\S+/g)) {
+      const nextEnd = word.index + word[0].length;
+      if (wordEnd > start && measureHighlight(text.slice(start, nextEnd)) > highlightLineWidth) {
+        runs.push([styleParts(text.slice(start, wordEnd), styles), text.slice(wordEnd, word.index)]);
+        start = word.index;
+      }
+      wordEnd = nextEnd;
+    }
+    runs.push([styleParts(text.slice(start), styles), '']);
+    const opening = runs[0][0].opening;
+    const closing = runs.at(-1)[0].closing;
+    const encoded = runs.map(([part, space], index) =>
+      (index ? part.opening : '') + part.text + (index < runs.length - 1 ? part.closing : '') + space
+    ).join('');
+    return { opening, text: encoded, closing };
   }
 
   function describeStyleRange(doc, spans, { start, end, runStart, runEnd }, incoming) {
@@ -618,33 +843,90 @@
     for (let index = spans.length - 1; index >= 0; index--) {
       const span = spans[index];
       if (span.innerFrom !== from || span.innerTo !== to) continue;
-      if (partial && !span.kind) break;
+      if (partial && !span.styles.some(style => style.kind)) break;
       layers.unshift(span);
       from = span.from;
       to = span.to;
     }
-    if (partial && !layers.some(layer => layer.kind === incoming.kind)) layers.length = 0;
+    if (partial && !layers.some(layer => layer.math || layer.styles.some(style => style.kind === incoming.kind))) {
+      layers.length = 0;
+    }
 
     const replaceFrom = layers[0]?.from ?? start;
     const replaceTo = layers[0]?.to ?? end;
-    const text = doc.getRange(doc.posFromIndex(start), doc.posFromIndex(end));
-    const originalStyles = layers.map(layer => layer.css);
+    const formattedMath = layers.some(layer => layer.math);
+    const readText = (from, to) => {
+      const text = doc.getRange(doc.posFromIndex(from), doc.posFromIndex(to));
+      return formattedMath ? decodeMathText(text) : text;
+    };
+    const text = readText(start, end);
+    const originalStyles = layers.flatMap(layer => layer.styles);
     const before = layers.length && start > runStart
-      ? wrapStyledText(doc.getRange(doc.posFromIndex(runStart), doc.posFromIndex(start)), originalStyles) : '';
+      ? wrapStyledText(readText(runStart, start), originalStyles) : '';
     const after = layers.length && end < runEnd
-      ? wrapStyledText(doc.getRange(doc.posFromIndex(end), doc.posFromIndex(runEnd)), originalStyles) : '';
+      ? wrapStyledText(readText(end, runEnd), originalStyles) : '';
 
-    const previous = layers.findLast(layer => layer.kind === incoming.kind);
-    const sameStyle = previous?.value === incoming.value;
-    const styles = layers.filter(layer => layer.kind !== incoming.kind).map(layer => layer.css);
-    const enclosingColor = spans.some(span =>
-      span.innerFrom <= replaceFrom && span.innerTo >= replaceTo && span.explicitColor
-    );
-    return { from: replaceFrom, to: replaceTo, before, after, text, styles, sameStyle, enclosingColor };
+    const previous = originalStyles.findLast(style => style.kind === incoming.kind);
+    const sameStyle = previous?.value === incoming.value && previous?.math === incoming.math;
+    const styles = originalStyles.filter(style => style.kind !== incoming.kind);
+    return { from: replaceFrom, to: replaceTo, before, after, text, styles, sameStyle };
   }
 
   function compareTagPositions(a, b) {
     return a.from.line - b.from.line || a.from.ch - b.from.ch;
+  }
+
+  function mathSelectionBoundaries(doc, from, to, tags) {
+    const boundaries = [];
+    const protectedRanges = tags.filter(tag => tag.math || tag.literal || tag.name).map(tag => ({
+      from: tag.from, to: tag.math ? tag.pair.to : tag.to,
+    }));
+    const tableRule = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)+\|?\s*$/;
+    const paragraph = [];
+    let inTable = false;
+    for (const block of markdownLines(doc, doc.firstLine(), to.line)) {
+      const { line, text, offset, literal } = block;
+      const setext = readSetextHeading(block, paragraph);
+      const row = text.slice(offset);
+      const tableSeparator = tableRule.test(row);
+      inTable = tableSeparator || (inTable && row.includes('|'));
+      if (line < from.line) continue;
+      const exclude = (from, to) => {
+        if (from >= to || protectedRanges.some(range =>
+          (range.from.line < line || (range.from.line === line && range.from.ch < to)) &&
+          (range.to.line > line || (range.to.line === line && range.to.ch > from)))) return;
+        boundaries.push({ from: { line, ch: from }, to: { line, ch: to }, literal: true });
+      };
+      if (line < to.line) {
+        boundaries.push({ from: { line, ch: text.length }, to: { line: line + 1, ch: 0 }, literal: true });
+      }
+      if (literal || setext || isThematicBreak(row) || tableSeparator || /^\[[^\]]+\]:/.test(row)) {
+        exclude(0, text.length);
+        continue;
+      }
+      const heading = headingBounds(text, offset);
+      const checkbox = /^\[[ xX]\][ \t]+/.exec(text.slice(heading.end));
+      exclude(0, heading.end + (checkbox?.[0].length ?? 0));
+      exclude(heading.closing, text.length);
+      for (const link of inlineLinks(text, true)) {
+        if (link.image) {
+          exclude(link.start - 1, link.end);
+        } else {
+          exclude(link.start, link.start + 1);
+          exclude(link.labelEnd, link.end);
+        }
+      }
+      const markers = /(?<!\\)(\*{1,3}|_{1,3}|~~)(?=\S)(.+?)(?<=\S)\1/g;
+      for (const match of text.matchAll(markers)) {
+        const size = match[1].length;
+        exclude(match.index, match.index + size);
+        exclude(match.index + match[0].length - size, match.index + match[0].length);
+      }
+      if (inTable || tableRule.test(doc.getLine(line + 1) ?? '')) {
+        for (const { index } of text.matchAll(/(?<!\\)\|/g)) exclude(index, index + 1);
+      }
+    }
+    return boundaries;
   }
 
   function applyInlineChanges(doc, changes, includeMarkers = false) {
@@ -665,20 +947,14 @@
     doc.setSelection(doc.posFromIndex(selectionStart), doc.posFromIndex(selectionEnd));
   }
 
-  function applyStyleSelection(doc, from, to, prefix, kind, tagsByLine, photoBlocks) {
-    const css = styledSpanPattern.exec(prefix)?.[1];
-    if (!css) return false;
-    const incoming = readInlineStyle(css);
-    if (incoming.kind !== kind) return false;
-
+  function applyStyleSelection(doc, from, to, incoming, tagsByLine, photoBlocks) {
     const start = doc.indexFromPos(from);
     const end = doc.indexFromPos(to);
     const tags = Array.from(tagsByLine.values()).flat();
-    if (photoBlocks.length) {
-      tags.push(...photoBlocks);
-      tags.sort(compareTagPositions);
-    }
+    tags.push(...photoBlocks);
     const spans = getStyledSpans(doc, tags, start, end);
+    if (incoming.math) tags.push(...mathSelectionBoundaries(doc, from, to, tags));
+    tags.sort(compareTagPositions);
     // A single wrapper crossing an existing tag can move that tag's effect.
     // Keep each replacement within a run of text with the same enclosing tags.
     const ranges = splitSelectionAtTags(doc, tags, spans, start, end)
@@ -690,20 +966,14 @@
     // application can remove it when every selected run has that style.
     const removeStyle = ranges.every(range => range.sameStyle);
     const changes = ranges.map(range => {
-      const { styles, before, after, text, enclosingColor } = range;
-      if (!removeStyle) {
-        if (kind === 'bg') {
-          styles.unshift(enclosingColor ? `background-color: ${incoming.value};` : css);
-        } else {
-          styles.push(css);
-        }
-      }
+      const { styles, before, after, text } = range;
+      if (!removeStyle) styles.push(incoming);
 
-      const opening = styles.map(style => `<span style="${style}">`).join('');
-      const replacement = before + opening + text + '</span>'.repeat(styles.length) + after;
+      const formatted = styleSelectionParts(text, styles);
+      const replacement = before + formatted.opening + formatted.text + formatted.closing + after;
       return {
         from: range.from, to: range.to, replacement,
-        contentOffset: before.length + opening.length, contentLength: text.length,
+        contentOffset: before.length + formatted.opening.length, contentLength: formatted.text.length,
       };
     });
     applyInlineChanges(doc, changes);
@@ -776,7 +1046,18 @@
       suffix: params.suffix || '',
       placeholder: params.placeholder || '텍스트',
     };
-    const styleKind = params.styleKind || '';
+    let incoming = null;
+    if (params.math === 'color') {
+      const hex = mathColorHex(params.color);
+      const css = `color: ${hex};`;
+      incoming = { css, math: true, hex, ...readInlineStyle(css) };
+    } else if (params.math === 'underline') {
+      incoming = { css: mathUnderline, math: true, ...readInlineStyle(mathUnderline) };
+    } else if (params.math === 'highlight') {
+      const hex = mathColorHex(params.color);
+      const css = `background-color: ${hex}; color: ${highlightInk(hex)};`;
+      incoming = { css, math: true, hex, ...readInlineStyle(css) };
+    }
 
     const selStart = doc.getCursor('start');
     const selEnd = doc.getCursor('end');
@@ -786,8 +1067,26 @@
       const tagsByLine = scanInlineTags(doc);
       const pictures = getImageLines(doc, tagsByLine, selStart.line, selEnd.line);
       const photoBlocks = Array.from(pictures.keys(), line => blockRange(doc, line, line));
-      if (selected && styleKind &&
-          applyStyleSelection(doc, selStart, selEnd, options.prefix, styleKind, tagsByLine, photoBlocks)) {
+      if (selected && incoming) {
+        applyStyleSelection(doc, selStart, selEnd, incoming, tagsByLine, photoBlocks);
+        return;
+      }
+      const currentMath = tagsByLine.get(selStart.line)?.find(tag => tag.math &&
+        tag.from.ch < selStart.ch && selStart.ch < tag.pair.to.ch);
+      if (currentMath) {
+        if (incoming) applyStyleSelection(doc, currentMath.to, currentMath.pair.from, incoming, tagsByLine, photoBlocks);
+        return;
+      }
+      if (incoming?.math) {
+        if (Array.from(tagsByLine.values()).flat().some(tag => {
+          if (!tag.literal) return false;
+          const cursor = { from: selStart };
+          return compareTagPositions(cursor, tag) >= 0 && compareTagPositions(cursor, { from: tag.to }) < 0;
+        })) return;
+        const formatted = styleParts(options.placeholder, [incoming]);
+        const from = doc.indexFromPos(selStart);
+        applyInlineChanges(doc, [{ from, to: from, replacement: formatted.opening + formatted.text + formatted.closing,
+          contentOffset: formatted.opening.length, contentLength: formatted.text.length }]);
         return;
       }
       if (photoBlocks.length) {
@@ -809,14 +1108,34 @@
     return pad ? [fence + ' ', ' ' + fence] : [fence, fence];
   }
 
+  function keepMathIntact(from, to, tagsByLine) {
+    const compare = (left, right) => left.line - right.line || left.ch - right.ch;
+    let start = from;
+    let end = to;
+    for (const tags of tagsByLine.values()) {
+      for (const tag of tags) {
+        if (!tag.math || compare(to, tag.from) <= 0 || compare(from, tag.pair.to) >= 0) continue;
+        // Whole styled phrases can be linked or emphasized outside the formula.
+        // A partial edit would insert Markdown inside a TeX text argument.
+        if (compare(from, tag.to) > 0 || compare(to, tag.pair.from) < 0) return null;
+        if (compare(start, tag.from) > 0) start = tag.from;
+        if (compare(end, tag.pair.to) < 0) end = tag.pair.to;
+      }
+    }
+    return { from: start, to: end };
+  }
+
   function toggleMarkdown(cm, format) {
     const doc = cm.getDoc();
-    const from = doc.getCursor('start');
-    const to = doc.getCursor('end');
-    if (!doc.getRange(from, to)) return;
+    const tagsByLine = scanInlineTags(doc);
+    const selection = keepMathIntact(doc.getCursor('start'), doc.getCursor('end'), tagsByLine);
+    if (!selection || !doc.getRange(selection.from, selection.to)) return;
+    const { from, to } = selection;
     const start = doc.indexFromPos(from);
     const end = doc.indexFromPos(to);
-    const tagsByLine = scanInlineTags(doc);
+    if (format === 'code' && Array.from(tagsByLine.values()).flat().some(tag =>
+      tag.math && doc.indexFromPos(tag.from) < end && start < doc.indexFromPos(tag.pair.to)
+    )) return;
     const pictures = getImageLines(doc, tagsByLine, from.line, to.line);
     const photoBlocks = Array.from(pictures.keys(), line => blockRange(doc, line, line));
     const ranges = photoBlocks.length
@@ -998,12 +1317,19 @@
   }
 
   // Locate the URL separately so editing it preserves the label and optional title.
-  function* inlineLinks(text) {
+  function* inlineLinks(text, includeImages = false) {
     const brackets = [];
     for (let i = 0; i < text.length; i++) {
       if (text[i] === '\\') {
         i++;
         continue;
+      }
+      if (text[i] === '<' || text[i] === '$') {
+        const math = readFormattedMath(text, i);
+        if (math) {
+          i = math.end - 1;
+          continue;
+        }
       }
       if (text[i] === '<') {
         const end = commentEndAt(text, i);
@@ -1022,7 +1348,8 @@
       if (text[i] === '[') brackets.push(i);
       if (text[i] !== ']' || !brackets.length) continue;
       const opening = brackets.pop();
-      if (text[i + 1] !== '(' || text[opening - 1] === '!') continue;
+      const image = text[opening - 1] === '!';
+      if (text[i + 1] !== '(' || (image && !includeImages)) continue;
 
       let pos = i + 2;
       while (/[ \t]/.test(text.charAt(pos)) && pos < text.length) pos++;
@@ -1045,7 +1372,7 @@
       const closing = /^(?:[ \t]+(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:\\.|[^)\\])*\)))?[ \t]*\)/.exec(text.slice(pos));
       if (!closing) continue;
       const end = pos + closing[0].length;
-      yield { start: opening, labelEnd: i, end, from, to };
+      yield { start: opening, labelEnd: i, end, from, to, image };
       i = end - 1;
       brackets.length = 0;
     }
@@ -1058,7 +1385,12 @@
     for (let i = 0; i < result.length; i++) {
       if (result[i] === '\\') {
         if (++i === result.length) result[i - 1] = '\\\\';
-      } else if (result[i] === '<') {
+      } else if (result[i] === '<' || result[i] === '$') {
+        const math = readFormattedMath(label, i);
+        if (math) {
+          i = math.end - 1;
+          continue;
+        }
         const end = commentEndAt(label, i);
         if (end > i) i = end - 1;
       } else if (result[i] === '[') {
@@ -1132,13 +1464,14 @@
 
   function editLink(cm) {
     const doc = cm.getDoc();
-    const start = doc.getCursor('start');
-    const end = doc.getCursor('end');
+    const tagsByLine = scanInlineTags(doc);
+    const selection = keepMathIntact(doc.getCursor('start'), doc.getCursor('end'), tagsByLine);
+    if (!selection) return;
+    const { from: start, to: end } = selection;
     let first = start.line;
     let last = end.line;
     while (first > doc.firstLine() && doc.getLine(first - 1).trim()) first--;
     while (last < doc.lastLine() && doc.getLine(last + 1).trim()) last++;
-    const tagsByLine = scanInlineTags(doc);
     const pictures = getImageLines(doc, tagsByLine, first, last);
     const blocks = [...markdownLines(doc, first, last)];
     const paragraph = [];
@@ -1211,17 +1544,23 @@
 
     cm.operation(() => {
       const cursor = doc.getCursor('start');
-      const currentLine = doc.getLine(cursor.line) || '';
-      const needLeadingNewline =
-        ensureNewLine && currentLine.trim().length > 0 && cursor.ch > 0;
-      const prefix = needLeadingNewline ? '\n\n' : '';
-      const fullInsert = `${prefix}${text}\n`;
+      const end = doc.getCursor('end');
+      const before = doc.getLine(cursor.line).slice(0, cursor.ch);
+      const after = doc.getLine(end.line).slice(end.ch);
+      let prefix = '';
+      if (ensureNewLine) {
+        if (before.trim()) prefix = '\n\n';
+        else if (doc.getLine(cursor.line - 1)?.trim()) prefix = '\n';
+      }
+      // Keep an existing paragraph out of the inserted table or list.
+      const suffix = ensureNewLine && after.trim() ? '\n\n' : '\n';
+      const fullInsert = prefix + text + suffix;
 
       doc.replaceSelection(fullInsert);
 
       if (typeof cursorOffsetLine === 'number') {
         const targetLine =
-          cursor.line + (needLeadingNewline ? 2 : 0) + cursorOffsetLine;
+          cursor.line + prefix.length + cursorOffsetLine;
         const lineStr = doc.getLine(targetLine) || '';
         doc.setCursor({
           line: targetLine,
