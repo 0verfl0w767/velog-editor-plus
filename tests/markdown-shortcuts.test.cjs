@@ -162,6 +162,39 @@ function runShortcuts(platform, editorVersion) {
     assert.match(md.render(output), /☐[\s\S]*☑[\s\S]*<\/ul>\s*<p>뒤 문단<\/p>/);
   });
 
+  test('출간 바가 나타나면 글자 수를 옮기고 빈 줄 아이콘으로 여백을 삽입한다', async () => {
+    await select('한 글', 3, 3);
+    await page.evaluate(() => {
+      const footer = document.createElement('footer');
+      footer.innerHTML = '<button type="button">나가기</button><div><button type="button">출간하기</button></div>';
+      document.body.append(footer);
+    });
+    await page.locator('footer > #veb-status-bar').waitFor();
+    assert.equal(await page.locator('#veb-stat-chars').textContent(), '3');
+    assert.equal(await page.locator('#veb-stat-nospace').textContent(), '2');
+    const blankLine = page.getByRole('button', { name: '빈 줄 삽입', exact: true });
+    assert.equal((await blankLine.textContent()).trim(), '');
+    assert.equal(await blankLine.locator('svg').count(), 1);
+    await blankLine.click();
+    assert.equal(await page.evaluate(() => cm.getValue()), '한 글<br/>\n');
+  });
+
+  test('코드 블록 바로 뒤에 확장 도구를 배치하고 인라인 코드를 버튼으로 삽입한다', async () => {
+    await page.locator('#toolbar').evaluate(toolbar => {
+      const tools = document.createElement('div');
+      tools.innerHTML = '<button type="button" aria-label="코드 블록">&lt;&gt;</button>';
+      toolbar.prepend(tools);
+    });
+    await page.locator('button[aria-label="코드 블록"] + #veb-toolbar-group').waitFor();
+    const inlineCode = page.getByRole('button', { name: '인라인 코드', exact: true });
+    await select('본문');
+    await inlineCode.click();
+    assert.equal(await page.evaluate(() => cm.getValue()), '`본문`');
+    await select('', 0, 0);
+    await inlineCode.click();
+    assert.equal(await page.evaluate(() => cm.getValue()), '`코드`');
+  });
+
   test('상단 밑줄과 글자색 버튼으로 KaTeX 서식을 겹쳐 적용하고 해제한다', async () => {
     const toolbar = page.locator('#veb-toolbar-group');
     await select('본문');

@@ -19,28 +19,32 @@
   --veb-radius: 10px;
 }
 
-/* Native Toolbar Separator (exact match with Toolbar.tsx Separator) */
-.veb-separator {
-  width: 1px;
-  height: 1.25rem;
-  margin-left: 0.5rem;
-  margin-right: 0.5rem;
-  background: var(--veb-border);
-  flex-shrink: 0;
+/* Keep additional tools reachable when the editor column is narrow. */
+#toolbar .veb-native-tools {
+  flex-wrap: wrap;
+  overflow: visible;
+  padding-inline-end: 0;
+}
+
+.veb-toolbar-break:not([hidden]) {
+  flex: 0 0 100%;
+  height: 0;
 }
 
 /* Toolbar Group Container injected into #toolbar */
 .veb-toolbar-group {
   display: inline-flex;
   align-items: center;
-  flex-wrap: wrap;
+  flex: 0 0 auto;
+  gap: 8px;
+  margin-inline-start: 8px;
   position: relative;
 }
 
-/* Native-matching Toolbar Button (exact 3rem x 3rem match with Toolbar.tsx ToolbarItem) */
+/* Match the height of the native toolbar and keep the additional icons compact. */
 .veb-tool-btn {
-  width: 3rem;
-  height: 3rem;
+  width: 2.25rem;
+  height: 2.75rem;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -58,11 +62,29 @@
 }
 
 @media (max-width: 767px) {
-  .veb-tool-btn {
-    width: 2.5rem;
-    height: 2.5rem;
-    font-size: 1.45rem;
+  .veb-toolbar-group {
+    gap: 6px;
   }
+
+  .veb-toolbar-group .veb-tool-btn {
+    width: 2rem;
+  }
+}
+
+@media (max-width: 365px) {
+  .veb-toolbar-group .veb-tool-btn {
+    width: 1.625rem;
+  }
+}
+
+.veb-inline-code-icon {
+  font: 700 1rem/1 ui-monospace, monospace;
+  white-space: nowrap;
+}
+
+.veb-tool-btn:focus-visible {
+  outline: 2px solid var(--veb-primary);
+  outline-offset: -2px;
 }
 
 .veb-tool-btn:hover {
@@ -82,8 +104,8 @@
 }
 
 .veb-tool-btn svg {
-  width: 1.55rem;
-  height: 1.55rem;
+  width: 1.5rem;
+  height: 1.5rem;
   fill: currentColor;
   display: block;
 }
@@ -109,36 +131,36 @@
 }
 
 /* ==========================================================================
-   Stats & Status Pill Bar (below toolbar)
+   Editor counts above the publish actions
    ========================================================================== */
-.veb-status-bar {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
+footer.veb-footer-with-stats {
   flex-wrap: wrap;
-  gap: 8px;
-  padding: 6px 0 2px 0;
-  margin-top: 2px;
-  border-top: 1px dashed var(--veb-border-light);
+  height: auto;
+  min-height: 4rem;
+  row-gap: 12px;
+  padding-block: 8px 12px;
+}
+
+.veb-status-bar {
+  flex: 0 0 100%;
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 6px;
   font-size: 0.78rem;
   line-height: 1.4;
   color: var(--veb-text-muted);
   font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', '맑은 고딕', sans-serif;
 }
 
-.veb-status-left {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  flex-wrap: wrap;
+.veb-status-bar[hidden] {
+  display: none;
 }
 
-.veb-status-right {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
+.veb-footer-with-stats > .veb-status-bar {
+  padding-block-end: 6px;
+  border-block-end: 1px solid var(--veb-border);
 }
 
 .veb-stat-sep {
@@ -160,38 +182,6 @@
   line-height: inherit;
   vertical-align: baseline;
   font-variant-numeric: tabular-nums;
-}
-
-.veb-pill-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  height: 24px;
-  box-sizing: border-box;
-  padding: 0 9px 1px 9px;
-  border-radius: 6px;
-  font-family: inherit;
-  font-size: 0.72rem;
-  font-weight: 600;
-  line-height: 1;
-  border: 1px solid var(--veb-border);
-  background: var(--veb-bg-subtle);
-  color: var(--veb-text-sub);
-  cursor: pointer;
-  transition: all 0.15s ease;
-}
-
-.veb-pill-btn svg {
-  width: 12px;
-  height: 12px;
-  fill: currentColor;
-  flex-shrink: 0;
-}
-
-.veb-pill-btn:hover {
-  border-color: var(--veb-primary);
-  color: var(--veb-primary);
 }
 
 /* ==========================================================================

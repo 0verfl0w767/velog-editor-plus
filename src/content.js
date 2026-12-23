@@ -13,7 +13,10 @@
     codeTag: '<svg viewBox="0 0 24 24"><path d="M9.4 16.6L4.8 12l4.6-4.6L8 6l-6 6 6 6 1.4-1.4zm5.2 0l4.6-4.6-4.6-4.6L16 6l6 6-6 6-1.4-1.4z"/></svg>',
     table: '<svg viewBox="0 0 24 24"><path d="M20 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h15c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 2v3H5V5h15zm-5 14h-5v-9h5v9zM5 10h3v9H5v-9zm12 9v-9h3v9h-3z"/></svg>',
     addBox: '<svg viewBox="0 0 24 24"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-2 10h-4v4h-2v-4H7v-2h4V7h2v4h4v2z"/></svg>',
-    enter: '<svg viewBox="0 0 24 24"><path d="M19 7v4H5.83l3.58-3.59L8 6l-6 6 6 6 1.41-1.41L5.83 13H21V7h-2z"/></svg>',
+    enter: `<svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M19.25 4.75v4.5a5.5 5.5 0 0 1-5.5 5.5h-9m4-4-4 4 4 4"
+        fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>`,
     checkBox: '<svg viewBox="0 0 24 24"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-9 14l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></svg>',
     keyboard: '<svg viewBox="0 0 24 24"><path d="M20 5H4c-1.1 0-1.99.9-1.99 2L2 17c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm-9 3h2v2h-2V8zm0 3h2v2h-2v-2zM8 8h2v2H8V8zm0 3h2v2H8v-2zm-1 2H5v-2h2v2zm0-3H5V8h2v2zm9 7H8v-2h8v2zm0-4h-2v-2h2v2zm0-3h-2V8h2v2zm3 3h-2v-2h2v2zm0-3h-2V8h2v2z"/></svg>',
     divider: '<svg viewBox="0 0 24 24"><path d="M4 11h16v2H4z"/></svg>',
@@ -162,6 +165,7 @@
   let mountedEditor = null;
   let floatingBarEl = null;
   let statusBarEl = null;
+  let toolbarResizeObserver = null;
 
   function sendBridgeCommand(action, params = {}) {
     document.documentElement.dataset.vebResult = '';
@@ -682,9 +686,6 @@
   // =========================================================================
 
   function createToolbarButtons(toolbarEl) {
-    const sep = document.createElement('div');
-    sep.className = 'veb-separator';
-
     const group = document.createElement('div');
     group.id = 'veb-toolbar-group';
     group.className = 'veb-toolbar-group';
@@ -715,6 +716,14 @@
     btnHighlight.dataset.vebTooltip = '형광펜 · KaTeX (Alt+H)';
     btnHighlight.innerHTML = SVG_ICONS.highlight;
     btnHighlight.addEventListener('click', () => openPopover(btnHighlight, pop => buildColorPopover(pop, true)));
+
+    const btnInlineCode = document.createElement('button');
+    btnInlineCode.type = 'button';
+    btnInlineCode.className = 'veb-tool-btn';
+    btnInlineCode.setAttribute('aria-label', '인라인 코드');
+    btnInlineCode.dataset.vebTooltip = '인라인 코드 (⌘⇧K / Ctrl+Shift+K)';
+    btnInlineCode.innerHTML = '<span class="veb-inline-code-icon" aria-hidden="true">`A`</span>';
+    btnInlineCode.addEventListener('click', () => applyInlineCode('코드'));
 
     // Table Generator Button
     const btnTable = document.createElement('button');
@@ -754,40 +763,84 @@
       toggleCleanMode();
     });
 
-    const sepToggle = document.createElement('div');
-    sepToggle.className = 'veb-separator';
-    group.append(btnUnderline, btnTextColor, btnHighlight, btnTable, btnSnippets, sepToggle, btnTagToggle);
+    const btnBlankLine = document.createElement('button');
+    btnBlankLine.type = 'button';
+    btnBlankLine.className = 'veb-tool-btn';
+    btnBlankLine.setAttribute('aria-label', '빈 줄 삽입');
+    btnBlankLine.dataset.vebTooltip = '빈 줄 삽입 (Alt+Enter)';
+    btnBlankLine.innerHTML = SVG_ICONS.enter;
+    btnBlankLine.addEventListener('click', insertBlankLine);
 
-    // Status bar inside #toolbar at the bottom (width: 100%)
+    group.append(btnUnderline, btnTextColor, btnHighlight, btnInlineCode, btnTable, btnSnippets, btnTagToggle, btnBlankLine);
+    toolbarEl.appendChild(group);
+    syncColorButtons();
+    updateCleanModeButtonUI();
+  }
+
+  function createStatusBar() {
     statusBarEl = document.createElement('div');
     statusBarEl.id = 'veb-status-bar';
     statusBarEl.className = 'veb-status-bar';
     statusBarEl.innerHTML = `
-      <div class="veb-status-left">
-        <span class="veb-stat-item">글자 <strong id="veb-stat-chars">0</strong>자</span>
-        <span class="veb-stat-sep">·</span>
-        <span class="veb-stat-item">공백 제외 <strong id="veb-stat-nospace">0</strong>자</span>
-      </div>
-      <div class="veb-status-right">
-        <button type="button" class="veb-pill-btn" id="veb-pill-br" title="벨로그 줄바꿈 여백(<br/>) 삽입">
-          ${SVG_ICONS.enter}<span>빈 줄(&lt;br/&gt;)</span>
-        </button>
-      </div>
+      <span class="veb-stat-item">글자 <strong id="veb-stat-chars">0</strong>자</span>
+      <span class="veb-stat-sep" aria-hidden="true">·</span>
+      <span class="veb-stat-item">공백 제외 <strong id="veb-stat-nospace">0</strong>자</span>
     `;
+  }
 
-    statusBarEl.querySelector('#veb-pill-br').addEventListener('click', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      insertBlankLine();
-    });
+  function mountStatusBar(toolbar) {
+    if (!statusBarEl) createStatusBar();
+    if (statusBarEl.isConnected && statusBarEl.parentElement.matches('footer')) return;
 
-    toolbarEl.appendChild(sep);
-    toolbarEl.appendChild(group);
-    toolbarEl.appendChild(statusBarEl);
-    syncColorButtons();
+    const action = Array.from(document.querySelectorAll('footer button')).find(button =>
+      /^(?:출간하기|수정하기|임시저장)$/.test(button.textContent.trim())
+    );
+    const footer = action?.closest('footer');
+    const target = footer ?? toolbar;
+    if (statusBarEl.parentElement === target) return;
+
+    unmountStatusBar();
+    if (footer) footer.prepend(statusBarEl);
+    else toolbar.append(statusBarEl);
     updateStatusBarVisibility();
-    updateCleanModeButtonUI();
+    refreshStatusUI();
+  }
 
+  function unmountStatusBar() {
+    statusBarEl?.closest('footer')?.classList.remove('veb-footer-with-stats');
+    statusBarEl?.remove();
+  }
+
+  function dockToolbarGroup(toolbar) {
+    const group = toolbar.querySelector('#veb-toolbar-group');
+    const codeButton = toolbar.querySelector('button[aria-label="코드 블록"], button[aria-label="Code block" i], button[title="코드 블록"]');
+    if (!codeButton) return;
+    if (codeButton.nextElementSibling === group && codeButton.previousElementSibling?.matches('.veb-toolbar-break')) return;
+
+    const tools = codeButton.parentElement;
+    tools.classList.add('veb-native-tools');
+    const lineBreak = tools.querySelector('.veb-toolbar-break') ?? document.createElement('span');
+    lineBreak.className = 'veb-toolbar-break';
+    lineBreak.setAttribute('aria-hidden', 'true');
+    lineBreak.hidden = true;
+    codeButton.before(lineBreak);
+    codeButton.after(group);
+
+    // If the group wraps by itself, move the native code button to the same row.
+    const alignRow = () => {
+      lineBreak.hidden = true;
+      lineBreak.hidden = Math.abs(codeButton.getBoundingClientRect().top - group.getBoundingClientRect().top) < 1;
+    };
+    alignRow();
+
+    toolbarResizeObserver?.disconnect();
+    let previousWidth = tools.clientWidth;
+    toolbarResizeObserver = new ResizeObserver(() => {
+      if (tools.clientWidth === previousWidth) return;
+      previousWidth = tools.clientWidth;
+      alignRow();
+    });
+    toolbarResizeObserver.observe(tools);
   }
 
   function toggleCleanMode() {
@@ -819,7 +872,8 @@
 
   function updateStatusBarVisibility() {
     if (statusBarEl) {
-      statusBarEl.style.display = settings.statusBar ? 'flex' : 'none';
+      statusBarEl.hidden = !settings.statusBar;
+      statusBarEl.closest('footer')?.classList.toggle('veb-footer-with-stats', settings.statusBar);
     }
   }
 
@@ -1046,11 +1100,16 @@
       if (!toolbar.querySelector('#veb-toolbar-group')) {
         createToolbarButtons(toolbar);
       }
+      dockToolbarGroup(toolbar);
+      mountStatusBar(toolbar);
       if (mountedEditor !== editor && sendBridgeCommand('setCleanMode', { enabled: settings.cleanMode }).ready) {
         mountedEditor = editor;
       }
     } else if (!editor) {
       mountedEditor = null;
+      unmountStatusBar();
+      toolbarResizeObserver?.disconnect();
+      toolbarResizeObserver = null;
       // Clean up floating elements when navigating away from /write in SPA
       if (activePopover) closePopover();
       hideFloatingBar();
