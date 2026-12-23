@@ -138,6 +138,15 @@ function runShortcuts(platform, editorVersion) {
     assert.equal(await page.evaluate(() => cm.getValue()), source);
   });
 
+  test('편집기 밖에서는 형광펜과 빈 줄 단축키를 사용하지 않는다', async () => {
+    await select('본문');
+    await page.locator('#toolbar').evaluate(toolbar => {
+      toolbar.dispatchEvent(new KeyboardEvent('keydown', { key: 'h', altKey: true, bubbles: true, cancelable: true }));
+      toolbar.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', altKey: true, bubbles: true, cancelable: true }));
+    });
+    assert.equal(await page.evaluate(() => cm.getValue()), '본문');
+  });
+
   test('표와 체크리스트를 삽입할 때 뒤 본문을 별도 문단으로 보존한다', async () => {
     await select('뒤 문단', 0, 0);
     await page.locator('#veb-toolbar-group [data-veb-tooltip^="표"]').click();
@@ -151,6 +160,163 @@ function runShortcuts(platform, editorVersion) {
     await page.locator('[data-snip="todo"]').click();
     output = await page.evaluate(() => cm.getValue());
     assert.match(md.render(output), /☐[\s\S]*☑[\s\S]*<\/ul>\s*<p>뒤 문단<\/p>/);
+  });
+
+  test('상단 밑줄과 글자색 버튼으로 KaTeX 서식을 겹쳐 적용하고 해제한다', async () => {
+    const toolbar = page.locator('#veb-toolbar-group');
+    await select('본문');
+    await toolbar.getByRole('button', { name: '밑줄', exact: true }).click();
+    assert.equal(await page.evaluate(() => cm.getValue()), '<span>$\\underline{\\text{본문}}$</span>');
+    await toolbar.getByRole('button', { name: '글자색', exact: true }).click();
+    await page.getByRole('button', { name: '레드', exact: true }).click();
+    assert.equal(await page.evaluate(() => cm.getValue()), '<span>$\\textcolor{#fa5252}{\\underline{\\text{본문}}}$</span>');
+    await page.keyboard.press(mod + 'u');
+    assert.equal(await page.evaluate(() => cm.getValue()), '<span>$\\textcolor{#fa5252}{\\text{본문}}$</span>');
+    await page.keyboard.press('Alt+c');
+    assert.equal(await page.evaluate(() => cm.getValue()), '본문');
+  });
+
+  test('플로팅 툴바 밑줄과 색상표가 선택한 구절에 KaTeX를 적용한다', async () => {
+    await select('앞 강조 뒤', 2, 4);
+    const floating = page.locator('#veb-floating-bar');
+    await floating.getByRole('button', { name: '밑줄', exact: true }).click();
+    assert.equal(await page.evaluate(() => cm.getValue()), '앞 <span>$\\underline{\\text{강조}}$</span> 뒤');
+
+    const formatted = await page.evaluate(() => cm.getValue());
+    const start = formatted.indexOf('강조');
+    await select(formatted, start, start + 2);
+    await floating.getByRole('button', { name: '글자색', exact: true }).click();
+    await page.getByRole('button', { name: '블루', exact: true }).click();
+    assert.equal(await page.evaluate(() => cm.getValue()), '앞 <span>$\\textcolor{#228be6}{\\underline{\\text{강조}}}$</span> 뒤');
+    const icons = await page.locator('[data-veb-text-color-ink]').evaluateAll(nodes =>
+      nodes.map(node => node.getAttribute('stroke'))
+    );
+    assert.deepEqual(icons, ['#228be6', '#228be6']);
+    await page.locator('#veb-toolbar-group').getByRole('button', { name: '글자색', exact: true }).click();
+    await page.getByRole('button', { name: '레드', exact: true }).click();
+    assert.equal(await page.evaluate(() => cm.getValue()), '앞 <span>$\\textcolor{#fa5252}{\\underline{\\text{강조}}}$</span> 뒤');
+  });
+
+  const red = text => '<span>$\\textcolor{#fa5252}{\\text{' + text + '}}$</span>';
+  const underlined = text => '<span>$\\underline{\\text{' + text + '}}$</span>';
+  const source = () => page.evaluate(() => cm.getValue());
+
+  test('형광펜을 밑줄과 함께 적용하고 편집 후 배경 폭을 다시 계산한다', async () => {
+    await select('한글 A');
+    await page.locator('#veb-toolbar-group').getByRole('button', { name: '형광펜', exact: true }).click();
+    await page.getByRole('button', { name: '노랑', exact: true }).click();
+    const first = await source();
+    assert.match(first, /\\textcolor\{#fff3bf\}\{\\rule/);
+    assert.match(first, /\\mathllap\{\\textcolor\{#212529\}\{\\text\{한글 A\}/);
+    await page.keyboard.press(mod + 'u');
+    assert.match(await source(), /\\underline\{\\text\{한글 A\}/);
+
+    const styled = await source();
+    const position = styled.indexOf(' A');
+    await select(styled, position, position);
+    await page.keyboard.insertText(' 강조');
+    const edited = await source();
+    const width = source => Number(/\\rule\[-0\.20em\]\{([\d.]+)em\}/.exec(source)[1]);
+    assert.ok(width(edited) > width(styled));
+    assert.match(edited, /한글 강조 A/);
+    await page.evaluate(() => cm.undo());
+    assert.equal(await source(), styled);
+    await page.keyboard.insertText(' 강조');
+    await page.keyboard.press('Backspace');
+    assert.ok(width(await source()) < width(edited));
+  });
+
+  test('긴 형광펜 선택을 공백에서 나누고 한 번 더 누르면 원래 본문으로 돌린다', async () => {
+    const text = '긴 문장은 모바일에서도 같은 문단에서 자연스럽게 줄을 바꿀 수 있어야 한다';
+    await select(text);
+    const floating = page.locator('#veb-floating-bar');
+    await floating.getByRole('button', { name: '형광펜', exact: true }).click();
+    await page.getByRole('button', { name: '노랑', exact: true }).click();
+    const styled = await source();
+    assert.ok([...styled.matchAll(/<\/span> <span>\$/g)].length >= 2);
+    assert.equal(await page.locator('#veb-stat-chars').textContent(), String(text.length));
+    await page.keyboard.press('Alt+h');
+    assert.equal(await source(), text);
+  });
+
+  test('붙여 넣은 형광펜 구문을 가리고 원문과 일반 수식은 보존한다', async () => {
+    const formula = '$\\textcolor{#fff3bf}{\\rule[-0.20em]{5.4em}{1.10em}}\\mathllap{\\textcolor{#212529}{\\text{중요한 부분}}}$';
+    const text = formula + ' 공식 $x^2$';
+    const position = text.indexOf(' 부분');
+    await select(text, position, position);
+    const mark = page.locator('.veb-cm-styled-inline');
+    assert.equal(await mark.textContent(), '중요한 부분');
+    assert.equal(await mark.evaluate(element => getComputedStyle(element).backgroundColor), 'rgb(255, 243, 191)');
+    assert.equal(await page.locator('#veb-stat-chars').textContent(), '15');
+    assert.match(await page.locator('#editor').textContent(), /공식 \$x\^2\$/);
+    await page.keyboard.press('Alt+v');
+    await mark.waitFor({ state: 'detached' });
+    assert.equal(await source(), text);
+    await page.keyboard.press('Alt+v');
+    await mark.waitFor();
+    await page.keyboard.insertText(' 내용');
+    assert.equal(await mark.textContent(), '중요한 내용 부분');
+    assert.match(await source(), /^\$.*중요한 내용 부분\}\}\}\$ 공식 \$x\^2\$$/);
+  });
+
+  test('발행용 색과 밑줄을 한 수식에 적용하고 각각 해제한다', async () => {
+    await select('한글 문장');
+    await page.keyboard.press('Alt+c');
+    assert.equal(await source(), red('한글 문장'));
+    await page.keyboard.press(mod + 'u');
+    assert.equal(await source(), '<span>$\\textcolor{#fa5252}{\\underline{\\text{한글 문장}}}$</span>');
+    assert.equal(await page.locator('.veb-cm-styled-inline').textContent(), '한글 문장');
+    assert.equal(await page.locator('#veb-stat-chars').textContent(), '5');
+    await page.keyboard.press('Alt+c');
+    assert.equal(await source(), underlined('한글 문장'));
+    await page.keyboard.press(mod + 'u');
+    assert.equal(await source(), '한글 문장');
+  });
+
+  test('기존 HTML 글자색을 재적용하고 선택한 일부에만 밑줄을 넣는다', async () => {
+    const legacy = '<span style="color: #fa5252;">앞가운데뒤</span>';
+    const firstLetter = legacy.indexOf('앞');
+    await select(legacy, firstLetter, firstLetter + 5);
+    await page.keyboard.press('Alt+c');
+    assert.equal(await source(), red('앞가운데뒤'));
+    const middle = red('앞가운데뒤').indexOf('가운데');
+    await select(red('앞가운데뒤'), middle, middle + 3);
+    await page.keyboard.press(mod + 'u');
+    assert.equal(await source(), red('앞') + '<span>$\\textcolor{#fa5252}{\\underline{\\text{가운데}}}$</span>' + red('뒤'));
+  });
+
+  test('수식 서식은 문단, 목록, 링크, 기존 수식과 코드 구조를 보존한다', async () => {
+    const code = '`줄 안 코드`\n\n```js\nconst a = 1;\n```';
+    const equation = '$$\na^2\n\nb^2\n$$';
+    await select('## 제목\n\n> - [ ] 항목\n> - [링크](https://example.test) $x^2$ ' + code + '\n\n' + equation + '\n\n**본문**');
+    await page.keyboard.press('Alt+c');
+    assert.equal(await source(), '## ' + red('제목') + '\n\n> - [ ] ' + red('항목') +
+      '\n> - [' + red('링크') + '](https://example.test) $x^2$ ' + code + '\n\n' + equation + '\n\n**' + red('본문') + '**');
+  });
+
+  test('수식 특수문자를 입력하고 태그 숨김 상태에서 삭제·실행 취소한다', async () => {
+    await select('문장 100%');
+    await page.keyboard.press('Alt+c');
+    assert.equal(await source(), red('문장 100\\%'));
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Backspace');
+    assert.equal(await source(), red('문장 100'));
+    await page.evaluate(() => cm.undo());
+    assert.equal(await source(), red('문장 100\\%'));
+    await page.keyboard.press('Alt+v');
+    await page.locator('.veb-cm-styled-inline').waitFor({ state: 'detached' });
+    assert.equal(await source(), red('문장 100\\%'));
+    await page.keyboard.press('Alt+v');
+  });
+
+  test('서식 구절에 입력한 중괄호와 줄바꿈을 유효한 수식으로 유지한다', async () => {
+    const input = red('앞뒤');
+    const position = input.indexOf('뒤');
+    await select(input, position, position);
+    await page.keyboard.insertText('{');
+    assert.equal(await source(), red('앞\\{뒤'));
+    await page.keyboard.press('Enter');
+    assert.equal(await source(), red('앞\\{') + '\n' + red('뒤'));
   });
 
   for (const block of [

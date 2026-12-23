@@ -88,19 +88,6 @@
   display: block;
 }
 
-/* Small corner arrow for buttons with popover */
-.veb-btn-caret {
-  position: absolute;
-  right: 5px;
-  bottom: 6px;
-  width: 0;
-  height: 0;
-  border-left: 3px solid transparent;
-  border-right: 3px solid transparent;
-  border-top: 4px solid currentColor;
-  opacity: 0.55;
-}
-
 /* Tooltip on hover */
 .veb-tool-btn[data-veb-tooltip]:hover::after {
   content: attr(data-veb-tooltip);
@@ -212,7 +199,7 @@
    ========================================================================== */
 .veb-popover {
   position: fixed;
-  z-index: 100000;
+  z-index: 100002;
   background: var(--veb-bg-surface);
   color: var(--veb-text-main);
   border: 1px solid var(--veb-border);
@@ -397,26 +384,6 @@
   transform: scale(1.1);
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
   z-index: 2;
-}
-
-/* Underline Swatch Grid Item */
-.veb-ul-swatch {
-  background: var(--veb-bg-subtle);
-  border: 1px solid var(--veb-border);
-  color: var(--veb-text-main);
-}
-
-.veb-ul-swatch.veb-ul-active {
-  border-color: var(--veb-primary);
-  background: rgba(18, 184, 134, 0.1);
-}
-
-.veb-ul-letter {
-  font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', '맑은 고딕', sans-serif;
-  font-weight: 800;
-  font-size: 0.86rem;
-  line-height: 1.15;
-  padding: 0 3px 1px 3px;
 }
 
 /* Custom Color Input Row */
@@ -606,30 +573,10 @@
   fill: currentColor;
 }
 
-.veb-float-btn:hover {
+.veb-float-btn:hover,
+.veb-float-btn.veb-active {
   background: var(--veb-bg-muted);
   color: var(--veb-primary);
-}
-
-.veb-float-dot {
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  border: 1px solid rgba(0, 0, 0, 0.15);
-  cursor: pointer;
-  transition: transform 0.1s ease;
-  margin: 0 1px;
-}
-
-.veb-float-dot:hover {
-  transform: scale(1.2);
-}
-
-.veb-float-divider {
-  width: 1px;
-  height: 16px;
-  background: var(--veb-border);
-  margin: 0 3px;
 }
 
 /* Toast Notification */
