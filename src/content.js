@@ -524,6 +524,15 @@
     );
   }
 
+  function applyInlineCode(placeholder) {
+    if (sendBridgeCommand('getState').hasSelection) toggleInlineFormat('code');
+    else sendBridgeCommand('wrapInline', { prefix: '`', suffix: '`', placeholder });
+  }
+
+  function insertBlankLine() {
+    sendBridgeCommand('insertBlock', { text: '<br/>', ensureNewLine: false });
+  }
+
   function buildImagePopover(pop, line) {
     const image = sendBridgeCommand('getImageEdit', { line }).imageEdit;
     pop.classList.add('veb-image-popover');
@@ -593,7 +602,7 @@
     const ratioChoices = [['', '원본'], ...ratios.map(value => [value, value]), ['custom', '직접 입력']];
     const initialRatio = image.ratio || '';
     let selectedRatio = initialRatio && !ratios.includes(initialRatio) ? 'custom' : initialRatio;
-    addChoices('사진 비율', ratioChoices, selectedRatio, value => {
+    addChoices('사진 비율 · 편집기용', ratioChoices, selectedRatio, value => {
       selectedRatio = value;
       syncCustomRatio();
       if (value === 'custom') customRatio.focus();
@@ -662,34 +671,17 @@
   function buildTablePopover(pop) {
     let selRows = 3;
     let selCols = 3;
-    let colAlign = 'left';
 
     pop.innerHTML = `
       <div class="veb-popover-header">
         <span>표 생성기</span>
         <span id="veb-tbl-label" style="color:var(--veb-primary);font-weight:700;">3 x 3</span>
       </div>
-      <div class="veb-chip-group" id="veb-tbl-align">
-        <button type="button" class="veb-chip veb-selected" data-align="left">왼쪽 정렬</button>
-        <button type="button" class="veb-chip" data-align="center">가운데 정렬</button>
-        <button type="button" class="veb-chip" data-align="right">오른쪽 정렬</button>
-      </div>
       <div class="veb-table-grid" id="veb-tbl-grid"></div>
       <div class="veb-popover-sub" style="margin-bottom:0;text-align:center;">
         마우스로 칸 수를 선택해 클릭하면 표가 즉시 삽입됩니다.
       </div>
     `;
-
-    const alignGroup = pop.querySelector('#veb-tbl-align');
-    alignGroup.querySelectorAll('.veb-chip').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        colAlign = btn.dataset.align;
-        alignGroup
-          .querySelectorAll('.veb-chip')
-          .forEach((c) => c.classList.remove('veb-selected'));
-        btn.classList.add('veb-selected');
-      });
-    });
 
     const grid = pop.querySelector('#veb-tbl-grid');
     const label = pop.querySelector('#veb-tbl-label');
@@ -718,10 +710,8 @@
           highlightGrid(r, c);
         });
         cell.addEventListener('click', () => {
-          const alignRule =
-            colAlign === 'center' ? ':---:' : colAlign === 'right' ? '---:' : ':---';
           const headers = Array.from({ length: c }, (_, i) => `제목 ${i + 1}`);
-          const sep = Array.from({ length: c }, () => alignRule);
+          const sep = Array(c).fill('---');
           const lines = [
             `| ${headers.join(' | ')} |`,
             `| ${sep.join(' | ')} |`,
@@ -775,18 +765,13 @@
       btn.addEventListener('click', () => {
         const type = btn.dataset.snip;
         if (type === 'br') {
-          sendBridgeCommand('insertBlock', { text: '<br/>', ensureNewLine: false });
+          insertBlankLine();
         } else if (type === 'todo') {
           sendBridgeCommand('insertBlock', {
-            text: '- [ ] 할 일 항목 1\n- [x] 완료된 항목 2',
+            text: '- ☐ 할 일 항목 1\n- ☑ 완료된 항목 2',
           });
         } else if (type === 'kbd') {
-          sendBridgeCommand('wrapInline', {
-            prefix:
-              '<span style="background-color: #f1f3f5; color: #212529; border-width: 1px 1px 2px 1px; border-style: solid; border-color: #adb5bd;"> `',
-            suffix: '` </span>',
-            placeholder: 'Ctrl + C',
-          });
+          applyInlineCode('Ctrl + C');
         } else if (type === 'hr') {
           sendBridgeCommand('insertBlock', { text: '---' });
         } else if (type === 'math-block') {
@@ -952,6 +937,7 @@
     const btnSnippets = document.createElement('button');
     btnSnippets.type = 'button';
     btnSnippets.className = 'veb-tool-btn';
+    btnSnippets.setAttribute('aria-label', '보조 스니펫');
     btnSnippets.dataset.vebTooltip = '빈 줄(<br/>)·체크리스트·뱃지·수식';
     btnSnippets.innerHTML = SVG_ICONS.addBox;
     btnSnippets.addEventListener('click', (e) => {

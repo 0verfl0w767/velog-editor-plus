@@ -1211,17 +1211,23 @@
 
     cm.operation(() => {
       const cursor = doc.getCursor('start');
-      const currentLine = doc.getLine(cursor.line) || '';
-      const needLeadingNewline =
-        ensureNewLine && currentLine.trim().length > 0 && cursor.ch > 0;
-      const prefix = needLeadingNewline ? '\n\n' : '';
-      const fullInsert = `${prefix}${text}\n`;
+      const end = doc.getCursor('end');
+      const before = doc.getLine(cursor.line).slice(0, cursor.ch);
+      const after = doc.getLine(end.line).slice(end.ch);
+      let prefix = '';
+      if (ensureNewLine) {
+        if (before.trim()) prefix = '\n\n';
+        else if (doc.getLine(cursor.line - 1)?.trim()) prefix = '\n';
+      }
+      // Keep an existing paragraph out of the inserted table or list.
+      const suffix = ensureNewLine && after.trim() ? '\n\n' : '\n';
+      const fullInsert = prefix + text + suffix;
 
       doc.replaceSelection(fullInsert);
 
       if (typeof cursorOffsetLine === 'number') {
         const targetLine =
-          cursor.line + (needLeadingNewline ? 2 : 0) + cursorOffsetLine;
+          cursor.line + prefix.length + cursorOffsetLine;
         const lineStr = doc.getLine(targetLine) || '';
         doc.setCursor({
           line: targetLine,

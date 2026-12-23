@@ -138,6 +138,21 @@ function runShortcuts(platform, editorVersion) {
     assert.equal(await page.evaluate(() => cm.getValue()), source);
   });
 
+  test('표와 체크리스트를 삽입할 때 뒤 본문을 별도 문단으로 보존한다', async () => {
+    await select('뒤 문단', 0, 0);
+    await page.locator('#veb-toolbar-group [data-veb-tooltip^="표"]').click();
+    await page.locator('.veb-table-cell[data-r="2"][data-c="2"]').dispatchEvent('click');
+    let output = await page.evaluate(() => cm.getValue());
+    assert.match(output, /\| --- \| --- \|/);
+    assert.match(md.render(output), /<\/table>\s*<p>뒤 문단<\/p>/);
+
+    await select('뒤 문단', 0, 0);
+    await page.getByRole('button', { name: '보조 스니펫', exact: true }).click();
+    await page.locator('[data-snip="todo"]').click();
+    output = await page.evaluate(() => cm.getValue());
+    assert.match(md.render(output), /☐[\s\S]*☑[\s\S]*<\/ul>\s*<p>뒤 문단<\/p>/);
+  });
+
   for (const block of [
     '- ```js\n  code\n  ```',
     '> ~~~\n> code\n> ~~~',

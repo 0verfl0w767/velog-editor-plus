@@ -534,8 +534,7 @@
   fill: currentColor;
 }
 
-.veb-chip:hover,
-.veb-chip.veb-selected {
+.veb-chip:hover {
   background: var(--veb-primary);
   border-color: var(--veb-primary);
   color: #ffffff;
